@@ -153,14 +153,9 @@ export const updateMeBodySchema = z
     return keys.length > 0;
   }, {
     message: "Debe enviar al menos un campo para actualizar",
-  })
-  .refine(
-    (body) => !body.email || Boolean(body.currentPassword),
-    {
-      message: "currentPassword es requerido para cambiar el correo",
-      path: ["currentPassword"],
-    },
-  );
+  });
+  // currentPassword lo exige el service solo si el email es distinto al actual
+  // (mandar el mismo email sin clave no debe fallar en Zod).
 
 export const updateMeRequestSchema = z.object({
   body: updateMeBodySchema,

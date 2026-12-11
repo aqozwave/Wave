@@ -63,6 +63,8 @@ export function UserMenu() {
     contentBase64: string;
   } | null>(null);
   const [photoRemove, setPhotoRemove] = useState(false);
+  /** Contraseña actual solo si en Mi perfil cambia el correo. */
+  const [profilePassword, setProfilePassword] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -82,6 +84,7 @@ export function UserMenu() {
     setPhotoPreview(null);
     setPhotoPending(null);
     setPhotoRemove(false);
+    setProfilePassword("");
     setProfileOpen(true);
   }
 
@@ -90,6 +93,7 @@ export function UserMenu() {
     setPhotoPreview(null);
     setPhotoPending(null);
     setPhotoRemove(false);
+    setProfilePassword("");
   }
 
   /** Abre el modal de cambio de contraseña. */
@@ -189,18 +193,39 @@ export function UserMenu() {
   async function onSaveProfile(event: FormEvent) {
     event.preventDefault();
     if (!accessToken || !user) return;
-    if (!firstName.trim() || !lastName.trim() || !email.trim()) {
+    const nextFirst = firstName.trim();
+    const nextLast = lastName.trim();
+    const nextEmail = email.trim().toLowerCase();
+    if (!nextFirst || !nextLast || !nextEmail) {
       showToast("Nombre, apellido y correo son requeridos.", "danger");
+      return;
+    }
+
+    // Solo campos sucios: mandar email siempre disparaba currentPassword en la API.
+    const patch: Parameters<typeof updateMeRequest>[1] = {};
+    if (nextFirst !== user.firstName) patch.firstName = nextFirst;
+    if (nextLast !== user.lastName) patch.lastName = nextLast;
+    const emailChanging = nextEmail !== user.email;
+    if (emailChanging) {
+      if (!profilePassword) {
+        showToast("Para cambiar el correo, ingresá tu contraseña actual.", "danger");
+        return;
+      }
+      patch.email = nextEmail;
+      patch.currentPassword = profilePassword;
+    }
+
+    const photoChanging = Boolean(photoPending) || (photoRemove && Boolean(user.photoProfile));
+    if (Object.keys(patch).length === 0 && !photoChanging) {
+      showToast("No hay cambios para guardar.", "info");
       return;
     }
 
     setSubmitting(true);
     try {
-      await updateMeRequest(accessToken, {
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
-        email: email.trim().toLowerCase(),
-      });
+      if (Object.keys(patch).length > 0) {
+        await updateMeRequest(accessToken, patch);
+      }
       if (photoPending) {
         await uploadMyPhotoRequest(accessToken, photoPending);
       } else if (photoRemove && user.photoProfile) {
@@ -445,6 +470,16 @@ export function UserMenu() {
             onChange={(event) => setEmail(event.target.value)}
             required
           />
+          {user && email.trim().toLowerCase() !== user.email ? (
+            <TextField
+              label="Contraseña actual (para cambiar el correo)"
+              type="password"
+              autoComplete="current-password"
+              value={profilePassword}
+              onChange={(event) => setProfilePassword(event.target.value)}
+              required
+            />
+          ) : null}
         </form>
       </Modal>
 
