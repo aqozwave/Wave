@@ -1,0 +1,56 @@
+# Compose del servidor: Postgres + API + web (nginx). Imágenes publicadas en Docker Hub (aqozwave).
+#
+# En el servidor (carpeta con este archivo + api/.env.production):
+#   docker compose -f docker-compose.deploy.yml pull
+#   docker compose -f docker-compose.deploy.yml up -d
+#
+# Volúmenes nombrados: recrear contenedores NO borra datos ni uploads.
+# Solo `docker compose down -v` los elimina.
+name: wave
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: wave-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-wave}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Definí POSTGRES_PASSWORD en .env junto al compose}
+      POSTGRES_DB: ${POSTGRES_DB:-wave_prod}
+      POSTGRES_INITDB_ARGS: "--locale=C --encoding=UTF8"
+    volumes:
+      - wave_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # Sin ports: Postgres solo es visible dentro de la red de Docker.
+
+  api:
+    image: aqozwave/wave-api:latest
+    container_name: wave-api
+    restart: unless-stopped
+    env_file:
+      - ./api/.env.production
+    environment:
+      UPLOAD_ROOT: /app/uploads
+    volumes:
+      - wave_uploads:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    image: aqozwave/wave-web:latest
+    container_name: wave-web
+    restart: unless-stopped
+    ports:
+      # 8080 como el portal viejo (en Windows el 80 suele estar ocupado).
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      - api
+
+volumes:
+  wave_pg_data:
+  wave_uploads:

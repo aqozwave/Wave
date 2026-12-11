@@ -1,0 +1,17 @@
+# Contexto de build Docker (raíz del monorepo): fuera secretos, dependencias locales y archivos subidos.
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.production.example
+api/uploads
+uploads
+.git
+.github
+.cursor
+.claude
+.graph-it
+docs
+http
+**/.DS_Store
