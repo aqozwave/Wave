@@ -537,7 +537,7 @@ export function Embarcados() {
         <PageHeader
           crumbs={[{ label: "Tripulación" }, { label: "Embarcados" }]}
           title="Embarcados"
-          description="Personal a bordo de tus naves. El cumplimiento cuenta solo los cursos que exige su título marítimo."
+          description="Personal a bordo. Las pestañas Vigentes / Por vencer / Vencidos son de la libreta de embarque. El % de cumplimiento mira solo los cursos que exige su título marítimo."
         />
 
         {/* Tabs vigencia (Figma). */}
