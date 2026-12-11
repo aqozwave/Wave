@@ -1,4 +1,9 @@
 # Postgres local de Wave. Solo desarrollo: no usar estas credenciales fuera de la máquina.
+#
+# Uploads: volumen nombrado wave_uploads (mismo patrón que prisma uploads_data).
+# Hoy la API corre en el host (npm) → escribe en api/uploads/.
+# Cuando la API vaya en Docker, montar: wave_uploads:/app/uploads y UPLOAD_ROOT=/app/uploads
+# Así recrear el contenedor no borra fotos/docs.
 services:
   postgres:
     image: postgres:16
@@ -22,4 +27,7 @@ services:
       retries: 10
 
 volumes:
+  # Datos de Postgres (sobrevive a docker compose down sin -v).
   wave_pg_data:
+  # Archivos /uploads de la API (fotos, docs). Listo para montar en el servicio api.
+  wave_uploads:
