@@ -801,18 +801,22 @@ async function main() {
     );
   }
 
-  const role = await prisma.role.upsert({
-    where: { key: "superadmin" },
-    update: {},
-    create: {
-      key: "superadmin",
-      name: "Superadmin",
-      description: "Acceso total al sistema",
-      isSystem: true,
-      dataScope: RoleDataScope.all,
-      permissions: [],
-    },
+  // Rol de sistema: businessId null. No hay @@unique en `key` (índice parcial en SQL).
+  let role = await prisma.role.findFirst({
+    where: { key: "superadmin", businessId: null, deletedAt: null },
   });
+  if (!role) {
+    role = await prisma.role.create({
+      data: {
+        key: "superadmin",
+        name: "Superadmin",
+        description: "Acceso total al sistema",
+        isSystem: true,
+        dataScope: RoleDataScope.all,
+        permissions: [],
+      },
+    });
+  }
 
   const passwordHash = await hashPassword(seedPassword);
 
