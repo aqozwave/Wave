@@ -565,8 +565,11 @@ export function FichaTripulante() {
       <div
         className={[
           "animate-enter flex min-h-0 min-w-0 flex-1 flex-col gap-5 px-8 py-7",
-          // Bitácora: sin scroll de página; el timeline scrollea adentro.
-          tab === "historial" ? "overflow-hidden" : "overflow-y-auto",
+          // Cursos/Bitácora: sin scroll de página; el panel scrollea adentro.
+          // Resto de tabs: scroll de página (contenido variable).
+          tab === "historial" || tab === "cursos"
+            ? "overflow-hidden"
+            : "overflow-y-auto",
         ].join(" ")}
       >
         {loading ? (
@@ -683,14 +686,16 @@ export function FichaTripulante() {
             </div>
 
             {tab === "cursos" && id ? (
-              <CrewCoursesPanel
-                crewMemberId={id}
-                businessId={crew.businessId}
-                reloadKey={`${crew.competencyCertificateId ?? ""}:${crew.updatedAt}`}
-                assignOpen={assignCourseOpen}
-                onAssignOpenChange={setAssignCourseOpen}
-                onTotalChange={setCourseTotal}
-              />
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <CrewCoursesPanel
+                  crewMemberId={id}
+                  businessId={crew.businessId}
+                  reloadKey={`${crew.competencyCertificateId ?? ""}:${crew.updatedAt}`}
+                  assignOpen={assignCourseOpen}
+                  onAssignOpenChange={setAssignCourseOpen}
+                  onTotalChange={setCourseTotal}
+                />
+              </div>
             ) : null}
 
             {tab === "datos" ? (

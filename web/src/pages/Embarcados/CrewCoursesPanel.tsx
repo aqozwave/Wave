@@ -342,7 +342,9 @@ export function CrewCoursesPanel({
 
   return (
     <>
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
+      {/* KPIs fijos + tabla que llena el alto restante (sin scroll de página). */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-5">
+      <div className="grid shrink-0 grid-cols-1 gap-4 lg:grid-cols-4">
         <div className="rounded-2xl border border-[var(--color-tremor-border)] bg-white p-5 lg:col-span-1">
           <p className="text-[13px] font-semibold text-[var(--color-nachipa-title)]">
             Cumplimiento
@@ -389,8 +391,8 @@ export function CrewCoursesPanel({
         />
       </div>
 
-      <div className="rounded-2xl border border-[var(--color-tremor-border)] bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-tremor-border)] px-4 py-3">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[var(--color-tremor-border)] bg-white">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--color-tremor-border)] px-4 py-3">
           <p className="text-[13px] font-medium text-[var(--color-nachipa-title)]">
             Cursos
           </p>
@@ -417,7 +419,7 @@ export function CrewCoursesPanel({
           </div>
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <div className="min-h-0 flex-1 overflow-auto">
               <table className="w-full min-w-[640px] border-collapse text-left">
                 <thead>
                   <tr className="bg-[var(--color-nachipa-bg-page,#f9fafc)] text-[11px] font-medium uppercase tracking-wide text-[var(--color-nachipa-secondary)]">
@@ -512,16 +514,19 @@ export function CrewCoursesPanel({
                 </tbody>
               </table>
             </div>
-            <TablePagination
-              totalLabel={`${items.length} ${items.length === 1 ? "curso" : "cursos"}`}
-              page={page}
-              pageCount={pageCount}
-              pageSize={pageSize}
-              onPageChange={setPage}
-              onPageSizeChange={setPageSize}
-            />
+            <div className="shrink-0">
+              <TablePagination
+                totalLabel={`${items.length} ${items.length === 1 ? "curso" : "cursos"}`}
+                page={page}
+                pageCount={pageCount}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+              />
+            </div>
           </>
         )}
+      </div>
       </div>
 
       <Modal

@@ -166,9 +166,10 @@ export function isUserPhotoRelativePath(relativePath: string): boolean {
 
 /**
  * Whitelist estricta para GET público /uploads (path ya sin el prefijo mount).
- * Acepta:
+ * Acepta fotos de perfil Wave y legacy del portal viejo:
  *   /{businessUuid}/users/{userUuid}/{file}
  *   /users/{userUuid}/{file}
+ *   /users/{rand}-{username}.ext   ← ETL / portal Mongo (plano, sin carpeta UUID)
  * Rechaza traversal, crew-members y cualquier otra forma.
  */
 export function isAllowedPublicUploadPhotoPath(requestPath: string): boolean {
@@ -185,10 +186,11 @@ export function isAllowedPublicUploadPhotoPath(requestPath: string): boolean {
   const uuid =
     "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
   const file = "[A-Za-z0-9._-]+";
-  const re = new RegExp(
-    `^/(?:${uuid}/)?users/${uuid}/${file}$`,
-  );
-  return re.test(decoded);
+  // Formato Wave actual (carpeta por userId).
+  const waveRe = new RegExp(`^/(?:${uuid}/)?users/${uuid}/${file}$`);
+  // Formato legacy ETL: /users/{hex}-{username}.png (sin UUID de carpeta).
+  const legacyRe = new RegExp(`^/users/${file}$`);
+  return waveRe.test(decoded) || legacyRe.test(decoded);
 }
 
 /** Escribe foto de perfil en disco. */

@@ -266,6 +266,8 @@ export type UpdateMeBody = {
   firstName?: string;
   lastName?: string;
   email?: string;
+  /** Obligatorio solo si cambia el correo. */
+  currentPassword?: string;
 };
 
 /** Body POST /auth/me/photo. */
