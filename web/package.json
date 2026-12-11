@@ -9,6 +9,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "start": "vite preview --port 5173",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
