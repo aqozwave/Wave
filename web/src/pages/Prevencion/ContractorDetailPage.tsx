@@ -5,13 +5,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import {
-  Building2,
-  ClipboardCheck,
-  Pencil,
-  Plus,
-  Users,
-} from "lucide-react";
+import { Building2, ClipboardCheck, Pencil, Plus, Users } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router";
 import { Button } from "../../components/Button/Button";
 import {
@@ -108,9 +102,7 @@ function formatDate(iso: string | null | undefined): string {
 function habilitadaChip(org: ContractorOrganization): string | null {
   const hab = org.latestAccreditation;
   if (!hab || hab.status !== "approved") return null;
-  const from = formatDate(
-    hab.reviewedAt ?? hab.submittedAt ?? hab.requestedAt,
-  );
+  const from = formatDate(hab.reviewedAt ?? hab.submittedAt ?? hab.requestedAt);
   if (from === "—") return "Habilitada";
   return `Habilitada desde ${from}`;
 }
@@ -198,12 +190,7 @@ function statusTone(
 }
 
 /** Tabs P9c (Datos · Usuarios · HAB · Personal · Permisos). */
-type TabId =
-  | "datos"
-  | "usuarios"
-  | "habilitaciones"
-  | "personal"
-  | "permisos";
+type TabId = "datos" | "usuarios" | "habilitaciones" | "personal" | "permisos";
 
 /** Tono chip de estado de PT. */
 function permitStatusTone(
@@ -384,7 +371,8 @@ export function ContractorDetailPage() {
       if (userStatusFilter === "invited" && !u.invitePending) return false;
       if (userStatusFilter === "inactive" && u.state) return false;
       if (!q) return true;
-      const hay = `${u.firstName} ${u.lastName} ${u.email} ${u.run}`.toLowerCase();
+      const hay =
+        `${u.firstName} ${u.lastName} ${u.email} ${u.run}`.toLowerCase();
       return hay.includes(q);
     });
   }, [orgUsers, userSearch, userStatusFilter]);
@@ -404,7 +392,8 @@ export function ContractorDetailPage() {
     return habs.filter((h) => {
       if (habStatusFilter && h.status !== habStatusFilter) return false;
       if (!q) return true;
-      const hay = `${h.code} ${h.message ?? ""} ${h.reviewNote ?? ""}`.toLowerCase();
+      const hay =
+        `${h.code} ${h.message ?? ""} ${h.reviewNote ?? ""}`.toLowerCase();
       return hay.includes(q);
     });
   }, [habs, habSearch, habStatusFilter]);
@@ -464,9 +453,7 @@ export function ContractorDetailPage() {
           header: "Invitado por",
           value: (u) =>
             u.invitedBy
-              ? displayName(
-                  `${u.invitedBy.firstName} ${u.invitedBy.lastName}`,
-                )
+              ? displayName(`${u.invitedBy.firstName} ${u.invitedBy.lastName}`)
               : "",
         },
         {
@@ -548,7 +535,12 @@ export function ContractorDetailPage() {
       } else {
         setHabs([]);
       }
-      const usersList = await listContractorUsersRequest(accessToken, id, 1, 50);
+      const usersList = await listContractorUsersRequest(
+        accessToken,
+        id,
+        1,
+        50,
+      );
       setOrgUsers(usersList.items);
       const peopleList = await listContractorPeopleRequest(
         accessToken,
@@ -567,7 +559,9 @@ export function ContractorDetailPage() {
       }
     } catch (err) {
       showToast(
-        err instanceof ApiError ? err.message : "No se pudo cargar la organización",
+        err instanceof ApiError
+          ? err.message
+          : "No se pudo cargar la organización",
         "danger",
       );
       setOrg(null);
@@ -752,15 +746,20 @@ export function ContractorDetailPage() {
     try {
       const rut = normalizeRut(personForm.rut);
       if (personEditing) {
-        await updateContractorPersonRequest(accessToken, org.id, personEditing.id, {
-          rut,
-          fullName: personForm.fullName.trim(),
-          position: personForm.position.trim() || null,
-          email: personForm.email.trim() || null,
-          phone: personForm.phone.trim() || null,
-          emergencyContact: personForm.emergencyContact.trim() || null,
-          active: personForm.active,
-        });
+        await updateContractorPersonRequest(
+          accessToken,
+          org.id,
+          personEditing.id,
+          {
+            rut,
+            fullName: personForm.fullName.trim(),
+            position: personForm.position.trim() || null,
+            email: personForm.email.trim() || null,
+            phone: personForm.phone.trim() || null,
+            emergencyContact: personForm.emergencyContact.trim() || null,
+            active: personForm.active,
+          },
+        );
         showToast("Persona actualizada.", "success");
       } else {
         await createContractorPersonRequest(accessToken, org.id, {
@@ -1143,7 +1142,11 @@ export function ContractorDetailPage() {
                       className="!h-8 !w-auto !px-3 !text-[12px]"
                       onClick={openHabRequest}
                     >
-                      <Plus className="size-3.5" strokeWidth={1.5} aria-hidden />
+                      <Plus
+                        className="size-3.5"
+                        strokeWidth={1.5}
+                        aria-hidden
+                      />
                       Solicitar documentación
                     </Button>
                   ) : null}
@@ -1441,7 +1444,7 @@ export function ContractorDetailPage() {
         {tab === "permisos" ? (
           !canReadPermits ? (
             <p className="m-0 text-[13px] text-[var(--color-nachipa-secondary)]">
-              No tenés permiso para ver permisos de trabajo.
+              No tienes permiso para ver permisos de trabajo.
             </p>
           ) : (
             <DataTableCard
@@ -1480,8 +1483,7 @@ export function ContractorDetailPage() {
             >
               {permits.length === 0 ? (
                 <p className="m-0 px-1 py-6 text-[13px] text-[var(--color-nachipa-secondary)]">
-                  Todavía no hay permisos para esta organización. Creá uno
-                  desde{" "}
+                  Todavía no hay permisos para esta organización. Creá uno desde{" "}
                   <Link
                     to="/prevencion/avisos"
                     className="font-medium text-[var(--color-nachipa-primary)] hover:underline"
@@ -1613,9 +1615,7 @@ export function ContractorDetailPage() {
                 value={form.role}
                 onChange={(e) =>
                   setForm((f) =>
-                    f
-                      ? { ...f, role: e.target.value as ContractorRole }
-                      : f,
+                    f ? { ...f, role: e.target.value as ContractorRole } : f,
                   )
                 }
               >
@@ -1645,9 +1645,7 @@ export function ContractorDetailPage() {
                 label={label}
                 value={form[key]}
                 onChange={(e) =>
-                  setForm((f) =>
-                    f ? { ...f, [key]: e.target.value } : f,
-                  )
+                  setForm((f) => (f ? { ...f, [key]: e.target.value } : f))
                 }
               />
             ))}
@@ -1747,13 +1745,15 @@ export function ContractorDetailPage() {
                 }
                 aria-label="Rol del invitado"
               >
-                <option value="contratista">
-                  Dueño · administra empresa
-                </option>
+                <option value="contratista">Dueño · administra empresa</option>
               </select>
             </div>
             <div className="w-full shrink-0 sm:w-[160px]">
-              <TextField label="Vence la invitación" value="72 horas" readOnly />
+              <TextField
+                label="Vence la invitación"
+                value="72 horas"
+                readOnly
+              />
             </div>
           </div>
 

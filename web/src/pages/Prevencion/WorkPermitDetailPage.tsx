@@ -660,21 +660,6 @@ export function WorkPermitDetailPage() {
                       Completar
                     </Button>
                   ) : null}
-                  {/* Reaplicar siempre disponible para staff; el banner lo destaca si hay desfase. */}
-                  {canUpdate &&
-                  isStaff &&
-                  permit.status !== "closed" &&
-                  permit.status !== "no_closure" ? (
-                    <button
-                      type="button"
-                      className={outlineBtnClass}
-                      disabled={acting}
-                      onClick={() => void onRefreshFlow()}
-                      title="Congela de nuevo el flujo asignado al tipo de permiso"
-                    >
-                      Reaplicar flujo del tipo
-                    </button>
-                  ) : null}
                   {canUpdate && isStaff && permit.status === "to_approve" ? (
                     <>
                       <Button
