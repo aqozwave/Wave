@@ -30,6 +30,24 @@ const TOAST_MS = 4000;
 const MAX_TOASTS = 3;
 
 /**
+ * ID de toast sin depender de crypto.randomUUID.
+ * En HTTP + IP (p. ej. http://192.168.x.x) randomUUID no existe (solo HTTPS/localhost);
+ * si falla acá, el login MFA no llega a navegar al panel.
+ */
+function newToastId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  // Fallback: getRandomValues sí está en contextos no seguros.
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/**
  * Proveedor + viewport fijo (Figma: flotante arriba a la derecha).
  */
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -41,7 +59,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const showToast = useCallback(
     (message: string, tone: ToastTone = "success") => {
-      const id = crypto.randomUUID();
+      const id = newToastId();
       setItems((prev) => [{ id, message, tone }, ...prev].slice(0, MAX_TOASTS));
       window.setTimeout(() => dismiss(id), TOAST_MS);
     },
