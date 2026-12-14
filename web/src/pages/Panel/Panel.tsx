@@ -721,10 +721,20 @@ export function Panel() {
                     ) : null}
                   </svg>
                   {monthlyLine.last ? (
+                    // Cerca del borde derecho: anclar a la derecha (si se centra, overflow-hidden lo aplasta).
                     <div
-                      className="pointer-events-none absolute -translate-x-1/2 -translate-y-full rounded-lg bg-[var(--color-chart-primary-soft)] px-2 py-[3px] text-[12px] font-medium leading-4 text-[var(--color-nachipa-primary)]"
+                      className={[
+                        "pointer-events-none absolute -translate-y-full whitespace-nowrap rounded-lg bg-[var(--color-chart-primary-soft)] px-2 py-[3px] text-[12px] font-medium leading-4 text-[var(--color-nachipa-primary)]",
+                        monthlyLine.last.x / MONTHLY_CHART.width > 0.72
+                          ? "right-0 translate-x-0"
+                          : "-translate-x-1/2",
+                      ].join(" ")}
                       style={{
-                        left: `${(monthlyLine.last.x / MONTHLY_CHART.width) * 100}%`,
+                        ...(monthlyLine.last.x / MONTHLY_CHART.width > 0.72
+                          ? {}
+                          : {
+                              left: `${(monthlyLine.last.x / MONTHLY_CHART.width) * 100}%`,
+                            }),
                         top: `${(monthlyLine.last.y / MONTHLY_CHART.height) * 100}%`,
                         marginTop: "-6px",
                       }}
