@@ -646,15 +646,16 @@ export const DocumentTypesPanel = forwardRef<DocumentTypesPanelHandle>(
                 name="code"
                 value={form.code}
                 onChange={(e) =>
-                  setField("code", e.target.value.toUpperCase().slice(0, 4))
+                  setField("code", e.target.value.toUpperCase().slice(0, 6))
                 }
                 required
-                maxLength={4}
-                placeholder="Ej. CO, EN, WL"
+                maxLength={6}
+                placeholder="Ej. CO, EN, EXT01"
                 disabled={Boolean(editing)}
               />
               <p className="text-[12px] leading-4 text-[var(--color-nachipa-secondary)]">
-                Código corto y único (2 a 4 letras). No se puede cambiar después.
+                Código corto y único (2 a 6 caracteres, letras o números). No se
+                puede cambiar después.
               </p>
             </div>
 
