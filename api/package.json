@@ -30,6 +30,7 @@
     "etl:competency-certificate-course": "tsx --env-file=.env etl/competencyCertificateCourse.ts",
     "etl:crew-member-course": "tsx --env-file=.env etl/crewMemberCourse.ts",
     "etl:checksums": "tsx --env-file=.env etl/checksums.ts",
+    "etl:document-type-catalog": "tsx --env-file=.env etl/documentTypeCatalog.ts",
     "etl:activity-log": "tsx --env-file=.env etl/activityLog.ts",
     "etl:system-announcement": "tsx --env-file=.env etl/systemAnnouncement.ts",
     "test": "vitest run",

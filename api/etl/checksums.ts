@@ -124,11 +124,11 @@ const INVENTORY: InventoryRow[] = [
   {
     key: "documentType",
     order: 56,
-    status: "missing",
+    status: "ready",
     mongoCollection: "documenttypes",
     prismaModel: "documentType",
-    npmScript: null,
-    note: "Clon actual: colección vacía/inexistente; PG viene de seed Wave",
+    npmScript: "etl:document-type-catalog",
+    note: "No ETL Mongo: catálogo Wave (HR+marítimo+activos+prevención). Dry-run / --apply; una empresa o BUSINESS_ID",
   },
   {
     key: "crewMember",
