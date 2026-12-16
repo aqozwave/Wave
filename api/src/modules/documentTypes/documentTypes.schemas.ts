@@ -43,13 +43,16 @@ export const documentVisibilitySchema = z.enum([
  */
 export const documentAccreditationPackSchema = z.enum(["company", "person"]);
 
-/** Código HR: 2 a 4 letras (Figma D41). */
+/**
+ * Código del tipo de documento: 2 a 6 caracteres alfanuméricos.
+ * Antes Figma D41 pedía 2–4 letras; se amplió a 6 e incluye dígitos (ej. EXT01).
+ */
 const documentCodeSchema = z
   .string({ error: "Código es requerido" })
   .trim()
   .transform((v) => v.toUpperCase())
-  .refine((v) => /^[A-Z]{2,4}$/.test(v), {
-    message: "El código debe tener 2 a 4 letras",
+  .refine((v) => /^[A-Z0-9]{2,6}$/.test(v), {
+    message: "El código debe tener 2 a 6 caracteres (letras o números)",
   });
 
 /** Campos create / update. */
