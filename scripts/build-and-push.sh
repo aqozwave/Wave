@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
-# Construye las imágenes de Wave (api + web) para linux/amd64 y las publica en Docker Hub.
+# Fallback manual: construye api + web (linux/amd64) y las publica en Docker Hub.
+#
+# Camino oficial de prod: merge a main → workflow `.github/workflows/docker-publish.yml`.
+# Usá este script solo si Actions no puede publicar (secrets caídos, hotfix local, etc.).
+# Antes de correrlo: git checkout main && git pull — no publicar desde una feature.
+#
 # Uso (desde la raíz): ./scripts/build-and-push.sh
 # Requiere: docker login con la cuenta aqozwave.
 set -euo pipefail
