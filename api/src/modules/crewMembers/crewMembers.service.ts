@@ -307,9 +307,7 @@ async function assertCrewFks(input: {
       where: {
         userId: input.userId,
         deletedAt: null,
-        ...(input.excludeCrewId
-          ? { NOT: { id: input.excludeCrewId } }
-          : {}),
+        ...(input.excludeCrewId ? { NOT: { id: input.excludeCrewId } } : {}),
       },
     });
     if (linked) {
@@ -329,7 +327,9 @@ function mapUniqueViolation(err: unknown): never {
     err.code === "P2002"
   ) {
     const target = err.meta?.target;
-    const fields = Array.isArray(target) ? target.join(",") : String(target ?? "");
+    const fields = Array.isArray(target)
+      ? target.join(",")
+      : String(target ?? "");
     if (fields.includes("run") || fields.includes("business_run")) {
       throw new AppError(
         409,
@@ -515,11 +515,78 @@ function sameOptionalInstant(
   return a.getTime() === new Date(bIso).getTime();
 }
 
-/** Resultado de PATCH ficha: crew + campos que realmente cambiaron (auditoría). */
+/** Nave anterior y nueva, solo si el PATCH cambió locationId. */
+export type CrewLocationChange = {
+  fromLocationId: string;
+  fromLocationName: string;
+  toLocationId: string;
+  toLocationName: string;
+};
+
+/** Título marítimo anterior y nuevo, solo si el PATCH cambió competencyCertificateId. */
+export type CrewCertificateChange = {
+  fromCertificateId: string | null;
+  fromCertificateName: string;
+  toCertificateId: string | null;
+  toCertificateName: string;
+};
+
+/** Cargo anterior y nuevo, solo si el PATCH cambió rankId. */
+export type CrewRankChange = {
+  fromRankId: string | null;
+  fromRankName: string;
+  toRankId: string | null;
+  toRankName: string;
+};
+
+/** Resultado de PATCH ficha: crew + cambios que la bitácora debe registrar. */
 export type UpdateCrewMemberResult = {
   crew: CrewMemberResponse;
   changedFields: string[];
+  /** null si la nave no cambió. */
+  locationChange: CrewLocationChange | null;
+  /** null si el título marítimo no cambió. */
+  certificateChange: CrewCertificateChange | null;
+  /** null si el cargo no cambió. */
+  rankChange: CrewRankChange | null;
 };
+
+/** Texto de bitácora cuando el tripulante no tenía título. */
+const EMPTY_CERTIFICATE_LABEL = "Sin título";
+/** Texto de bitácora cuando el tripulante no tenía cargo. */
+const EMPTY_RANK_LABEL = "Sin cargo";
+
+/**
+ * Nombre actual de un título marítimo.
+ * Si el id es null, devuelve "Sin título" para que la bitácora se lea bien.
+ */
+async function certificateNameOrEmpty(
+  certificateId: string | null,
+): Promise<string> {
+  if (!certificateId) {
+    return EMPTY_CERTIFICATE_LABEL;
+  }
+  const row = await prisma.competencyCertificate.findFirst({
+    where: { id: certificateId },
+    select: { name: true },
+  });
+  return row?.name ?? certificateId;
+}
+
+/**
+ * Nombre actual de un cargo.
+ * Si el id es null, devuelve "Sin cargo" para que la bitácora se lea bien.
+ */
+async function rankNameOrEmpty(rankId: string | null): Promise<string> {
+  if (!rankId) {
+    return EMPTY_RANK_LABEL;
+  }
+  const row = await prisma.rank.findFirst({
+    where: { id: rankId },
+    select: { name: true },
+  });
+  return row?.name ?? rankId;
+}
 
 /** Actualiza ficha; admin no mueve a otra empresa. */
 export async function updateCrewMember(
@@ -554,10 +621,8 @@ export async function updateCrewMember(
     actor,
     body.locationId ?? existing.locationId,
   );
-  const nextAreaId =
-    body.areaId !== undefined ? body.areaId : existing.areaId;
-  const nextRankId =
-    body.rankId !== undefined ? body.rankId : existing.rankId;
+  const nextAreaId = body.areaId !== undefined ? body.areaId : existing.areaId;
+  const nextRankId = body.rankId !== undefined ? body.rankId : existing.rankId;
   const nextDegreeId =
     body.academicDegreeId !== undefined
       ? body.academicDegreeId
@@ -566,8 +631,7 @@ export async function updateCrewMember(
     body.competencyCertificateId !== undefined
       ? body.competencyCertificateId
       : existing.competencyCertificateId;
-  const nextUserId =
-    body.userId !== undefined ? body.userId : existing.userId;
+  const nextUserId = body.userId !== undefined ? body.userId : existing.userId;
 
   await assertCrewFks({
     businessId: nextBusinessId,
@@ -662,14 +726,20 @@ export async function updateCrewMember(
     data.location = { connect: { id: nextLocationId } };
     changedFields.push("locationId");
   }
-  if (body.areaId !== undefined && (body.areaId ?? null) !== (existing.areaId ?? null)) {
+  if (
+    body.areaId !== undefined &&
+    (body.areaId ?? null) !== (existing.areaId ?? null)
+  ) {
     data.area =
       body.areaId === null
         ? { disconnect: true }
         : { connect: { id: body.areaId } };
     changedFields.push("areaId");
   }
-  if (body.rankId !== undefined && (body.rankId ?? null) !== (existing.rankId ?? null)) {
+  if (
+    body.rankId !== undefined &&
+    (body.rankId ?? null) !== (existing.rankId ?? null)
+  ) {
     data.rank =
       body.rankId === null
         ? { disconnect: true }
@@ -697,7 +767,10 @@ export async function updateCrewMember(
         : { connect: { id: body.competencyCertificateId } };
     changedFields.push("competencyCertificateId");
   }
-  if (body.userId !== undefined && (body.userId ?? null) !== (existing.userId ?? null)) {
+  if (
+    body.userId !== undefined &&
+    (body.userId ?? null) !== (existing.userId ?? null)
+  ) {
     data.user =
       body.userId === null
         ? { disconnect: true }
@@ -713,6 +786,9 @@ export async function updateCrewMember(
       return {
         crew: await toCrewMemberResponseWithCompliance(existing),
         changedFields: [],
+        locationChange: null,
+        certificateChange: null,
+        rankChange: null,
       };
     }
     const updated = await prisma.crewMember.update({
@@ -723,9 +799,65 @@ export async function updateCrewMember(
     if (certificateChanged) {
       await reconcileCrewMemberCertificateCourses(updated.id, nextCertId);
     }
+
+    // Si cambió la nave, guardamos nombres de ahora: la bitácora no debe depender
+    // de cómo se llame la nave meses después.
+    let locationChange: CrewLocationChange | null = null;
+    if (changedFields.includes("locationId")) {
+      const [fromLocation, toLocation] = await Promise.all([
+        prisma.location.findFirst({
+          where: { id: existing.locationId },
+          select: { id: true, name: true },
+        }),
+        prisma.location.findFirst({
+          where: { id: nextLocationId },
+          select: { id: true, name: true },
+        }),
+      ]);
+      locationChange = {
+        fromLocationId: existing.locationId,
+        fromLocationName: fromLocation?.name ?? existing.locationId,
+        toLocationId: nextLocationId,
+        toLocationName: toLocation?.name ?? nextLocationId,
+      };
+    }
+
+    // Título marítimo: nombres de ahora, para no depender de un rename futuro.
+    let certificateChange: CrewCertificateChange | null = null;
+    if (changedFields.includes("competencyCertificateId")) {
+      const [fromCertificateName, toCertificateName] = await Promise.all([
+        certificateNameOrEmpty(existing.competencyCertificateId),
+        certificateNameOrEmpty(nextCertId),
+      ]);
+      certificateChange = {
+        fromCertificateId: existing.competencyCertificateId,
+        fromCertificateName,
+        toCertificateId: nextCertId,
+        toCertificateName,
+      };
+    }
+
+    // Cargo: mismo criterio que el título, evento propio en la bitácora.
+    let rankChange: CrewRankChange | null = null;
+    if (changedFields.includes("rankId")) {
+      const [fromRankName, toRankName] = await Promise.all([
+        rankNameOrEmpty(existing.rankId),
+        rankNameOrEmpty(nextRankId),
+      ]);
+      rankChange = {
+        fromRankId: existing.rankId,
+        fromRankName,
+        toRankId: nextRankId,
+        toRankName,
+      };
+    }
+
     return {
       crew: await toCrewMemberResponseWithCompliance(updated),
       changedFields,
+      locationChange,
+      certificateChange,
+      rankChange,
     };
   } catch (err) {
     mapUniqueViolation(err);
@@ -918,10 +1050,11 @@ async function resolveAccessRole(roleKey: AccessRoleKey) {
  */
 async function uniqueUsernameFromEmail(email: string): Promise<string> {
   const local = email.split("@")[0] ?? "user";
-  const base = local
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]/g, "")
-    .slice(0, 24) || "user";
+  const base =
+    local
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]/g, "")
+      .slice(0, 24) || "user";
 
   for (let i = 0; i < 8; i += 1) {
     const candidate = i === 0 ? base : `${base}${i}`;
@@ -1108,7 +1241,11 @@ export async function changeCrewMemberAccessRole(
     where: { id: crew.userId, deletedAt: null },
   });
   if (!user) {
-    throw new AppError(404, "user_not_found", "Usuario vinculado no encontrado");
+    throw new AppError(
+      404,
+      "user_not_found",
+      "Usuario vinculado no encontrado",
+    );
   }
 
   // Solo se puede rotar entre user y colaborador (no admin/rrhh/…).
@@ -1167,6 +1304,31 @@ type CrewHistoryCategory = Exclude<
   "all" | undefined
 >;
 
+/** Lee un texto de metadata; null si no vino o está vacío. */
+function metadataString(
+  meta: Record<string, unknown>,
+  key: string,
+): string | null {
+  const value = meta[key];
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed === "" ? null : trimmed;
+}
+
+/** Arma "De A a B" cuando hay valor anterior y nuevo; si no, deja el detalle viejo. */
+function fromToDetail(
+  fromName: string | null,
+  toName: string | null,
+  fallback: string | null,
+): string | null {
+  if (fromName && toName) {
+    return `De ${fromName} a ${toName}`;
+  }
+  return fallback;
+}
+
 /** Mapea action/resource/metadata → categoría e ítem legible. */
 function mapCrewAuditEvent(row: {
   id: string;
@@ -1180,12 +1342,12 @@ function mapCrewAuditEvent(row: {
   createdAt: Date;
 }): CrewHistoryItem | null {
   const meta =
-    row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+    row.metadata &&
+    typeof row.metadata === "object" &&
+    !Array.isArray(row.metadata)
       ? (row.metadata as Record<string, unknown>)
       : {};
-  const fields = Array.isArray(meta.fields)
-    ? meta.fields.map(String)
-    : [];
+  const fields = Array.isArray(meta.fields) ? meta.fields.map(String) : [];
   const actor = row.actorUsername || row.actorEmail || null;
 
   let category: CrewHistoryCategory = "contract";
@@ -1227,9 +1389,12 @@ function mapCrewAuditEvent(row: {
   } else if (row.resource === "crewMemberCourse") {
     category = "course";
     categoryLabel = "Curso";
-    if (row.action === "CREATE") title = `Curso asignado${row.targetLabel ? `: ${row.targetLabel}` : ""}`;
-    else if (row.action === "UPDATE") title = `Curso actualizado${row.targetLabel ? `: ${row.targetLabel}` : ""}`;
-    else if (row.action === "DELETE") title = `Curso eliminado${row.targetLabel ? `: ${row.targetLabel}` : ""}`;
+    if (row.action === "CREATE")
+      title = `Curso asignado${row.targetLabel ? `: ${row.targetLabel}` : ""}`;
+    else if (row.action === "UPDATE")
+      title = `Curso actualizado${row.targetLabel ? `: ${row.targetLabel}` : ""}`;
+    else if (row.action === "DELETE")
+      title = `Curso eliminado${row.targetLabel ? `: ${row.targetLabel}` : ""}`;
     statusTone = "info";
     statusLabel = "Curso";
   } else if (row.action === "CREATE" && row.resource === "crewMember") {
@@ -1238,11 +1403,26 @@ function mapCrewAuditEvent(row: {
     title = "Ingreso al sistema";
     statusLabel = "Ingreso";
     statusTone = "success";
-  } else if (fields.includes("locationId")) {
+  } else if (
+    metaKind === "crew_location_change" ||
+    fields.includes("locationId")
+  ) {
     category = "boarding";
     categoryLabel = "Embarque";
     title = "Cambio de nave / ubicación";
     statusLabel = "Embarque";
+    statusTone = "info";
+  } else if (metaKind === "crew_certificate_change") {
+    category = "contract";
+    categoryLabel = "Contrato";
+    title = "Cambio de título marítimo";
+    statusLabel = "Título";
+    statusTone = "info";
+  } else if (metaKind === "crew_rank_change") {
+    category = "contract";
+    categoryLabel = "Contrato";
+    title = "Cambio de cargo";
+    statusLabel = "Cargo";
     statusTone = "info";
   } else if (fields.includes("observation")) {
     category = "observation";
@@ -1267,11 +1447,33 @@ function mapCrewAuditEvent(row: {
     statusTone = "danger";
   }
 
+  // Eventos viejos no tienen nombres: se deja el nombre del tripulante como hasta ahora.
+  let detail = row.targetLabel;
+  if (metaKind === "crew_location_change") {
+    detail = fromToDetail(
+      metadataString(meta, "fromLocationName"),
+      metadataString(meta, "toLocationName"),
+      row.targetLabel,
+    );
+  } else if (metaKind === "crew_certificate_change") {
+    detail = fromToDetail(
+      metadataString(meta, "fromCertificateName"),
+      metadataString(meta, "toCertificateName"),
+      row.targetLabel,
+    );
+  } else if (metaKind === "crew_rank_change") {
+    detail = fromToDetail(
+      metadataString(meta, "fromRankName"),
+      metadataString(meta, "toRankName"),
+      row.targetLabel,
+    );
+  }
+
   return {
     id: row.id,
     createdAt: row.createdAt.toISOString(),
     title,
-    detail: row.targetLabel,
+    detail,
     category,
     categoryLabel,
     statusLabel,
@@ -1285,7 +1487,12 @@ function mapCrewAuditEvent(row: {
 /** Etiquetas UI por kind de entrada manual. */
 const LOG_ENTRY_LABELS: Record<
   "observation" | "sanction" | "boarding" | "training",
-  { categoryLabel: string; title: string; statusLabel: string; statusTone: CrewHistoryItem["statusTone"] }
+  {
+    categoryLabel: string;
+    title: string;
+    statusLabel: string;
+    statusTone: CrewHistoryItem["statusTone"];
+  }
 > = {
   observation: {
     categoryLabel: "Observación",
@@ -1346,9 +1553,7 @@ export async function createCrewMemberLogEntry(
 ): Promise<CrewMemberLogEntryResponse> {
   await getCrewMemberById(actor, crewMemberId);
 
-  const occurredAt = body.occurredAt
-    ? new Date(body.occurredAt)
-    : new Date();
+  const occurredAt = body.occurredAt ? new Date(body.occurredAt) : new Date();
 
   /** Adjunto: crea doc del expediente y lo vincula (solo sanction, validado en Zod). */
   let documentId: string | null = null;
@@ -1521,8 +1726,7 @@ export async function listCrewMemberHistory(
 
   /** Merge + orden cronológico desc. */
   let merged = [...docEvents, ...auditEvents, ...logEvents].sort(
-    (a, b) =>
-      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
   );
 
   const summary = {
