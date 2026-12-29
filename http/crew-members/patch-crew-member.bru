@@ -23,6 +23,8 @@ body:json {
 
 docs {
   Requiere embarcados:update.
+  Si cambia la nave, el título marítimo o el cargo, se crea un evento de bitácora por cada uno,
+  con el valor anterior y el nuevo. El resto de campos sigue en un evento aparte.
 }
 
 script:pre-request {

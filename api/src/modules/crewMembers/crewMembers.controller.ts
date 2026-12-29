@@ -113,14 +113,74 @@ export async function updateCrewMemberHandler(
   const { id } = req.params as { id: string };
   const body = req.body as UpdateCrewMemberBody;
   const result = await updateCrewMember(req.user, id, body);
-  // Solo audita si hubo cambio real (evita falso “embarque” por reenviar locationId).
-  if (result.changedFields.length > 0) {
+  // Cada cambio de nave, título o cargo va en su propio evento, con valor anterior y nuevo.
+  if (result.locationChange) {
     auditWrite(req, {
       action: "UPDATE",
       resource: "crewMember",
       resourceId: result.crew.id,
       targetLabel: crewLabel(result.crew),
-      metadata: { fields: result.changedFields },
+      metadata: {
+        kind: "crew_location_change",
+        fields: ["locationId"],
+        fromLocationId: result.locationChange.fromLocationId,
+        fromLocationName: result.locationChange.fromLocationName,
+        toLocationId: result.locationChange.toLocationId,
+        toLocationName: result.locationChange.toLocationName,
+      },
+    });
+  }
+
+  // Título marítimo separado: no se mezcla con nave ni cargo.
+  if (result.certificateChange) {
+    auditWrite(req, {
+      action: "UPDATE",
+      resource: "crewMember",
+      resourceId: result.crew.id,
+      targetLabel: crewLabel(result.crew),
+      metadata: {
+        kind: "crew_certificate_change",
+        fields: ["competencyCertificateId"],
+        fromCertificateId: result.certificateChange.fromCertificateId,
+        fromCertificateName: result.certificateChange.fromCertificateName,
+        toCertificateId: result.certificateChange.toCertificateId,
+        toCertificateName: result.certificateChange.toCertificateName,
+      },
+    });
+  }
+
+  // Cargo separado: la bitácora no debe mostrar solo "rankId".
+  if (result.rankChange) {
+    auditWrite(req, {
+      action: "UPDATE",
+      resource: "crewMember",
+      resourceId: result.crew.id,
+      targetLabel: crewLabel(result.crew),
+      metadata: {
+        kind: "crew_rank_change",
+        fields: ["rankId"],
+        fromRankId: result.rankChange.fromRankId,
+        fromRankName: result.rankChange.fromRankName,
+        toRankId: result.rankChange.toRankId,
+        toRankName: result.rankChange.toRankName,
+      },
+    });
+  }
+
+  // El resto de la ficha sigue en un evento aparte, sin repetir nave, título ni cargo.
+  const otherFields = result.changedFields.filter(
+    (field) =>
+      field !== "locationId" &&
+      field !== "competencyCertificateId" &&
+      field !== "rankId",
+  );
+  if (otherFields.length > 0) {
+    auditWrite(req, {
+      action: "UPDATE",
+      resource: "crewMember",
+      resourceId: result.crew.id,
+      targetLabel: crewLabel(result.crew),
+      metadata: { fields: otherFields },
     });
   }
   res.status(200).json(updateCrewMemberResponseSchema.parse(result.crew));
