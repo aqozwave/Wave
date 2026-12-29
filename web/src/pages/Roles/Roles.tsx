@@ -7,6 +7,7 @@ import {
   type FormEvent,
 } from "react";
 import { Plus, Shield } from "lucide-react";
+import { Link } from "react-router";
 
 import { Button } from "../../components/Button/Button";
 import { PageHeader } from "../../components/PageHeader/PageHeader";
@@ -87,6 +88,69 @@ function mapToPermissions(
     }));
 }
 
+/**
+ * Filas de la tabla permiso → módulo (solo lectura).
+ * Base no tiene interruptor; Prevención se prende en Empresas.
+ */
+const MODULE_ACCESS_ROWS: ReadonlyArray<{
+  permissions: string;
+  module: string;
+  key: "base" | "contractors" | "work_permits" | "trainings";
+}> = [
+  {
+    permissions: "embarcados, embarcados.docs, cursos, maestros",
+    module: "Base (siempre on)",
+    key: "base",
+  },
+  {
+    permissions: "contractors, accreditations, accreditation_packs",
+    module: "Contratistas",
+    key: "contractors",
+  },
+  {
+    permissions: "work_notices, work_permits, permit_types, approval_flows",
+    module: "Permisos de trabajo",
+    key: "work_permits",
+  },
+  {
+    permissions: "trainings, training_sessions",
+    module: "Capacitaciones",
+    key: "trainings",
+  },
+];
+
+/** Resources visibles en el catálogo actual (oculta módulos apagados). */
+function catalogVisibleResources(
+  catalog: PermissionCatalog | null,
+): Set<string> {
+  const visible = new Set<string>();
+  if (!catalog) return visible;
+  for (const mod of catalog.catalog) {
+    for (const item of mod.items) visible.add(item.resource);
+  }
+  return visible;
+}
+
+/** Permisos a persistir: solo filas visibles; el API conserva las ocultas. */
+function permissionsForSave(
+  map: Map<string, Set<string>>,
+  catalog: PermissionCatalog | null,
+): Role["permissions"] {
+  const visible = catalogVisibleResources(catalog);
+  return mapToPermissions(map).filter((row) => visible.has(row.resource));
+}
+
+/** Estado del módulo en la empresa de contexto, o texto si no hay filtro. */
+function moduleStatusLabel(
+  key: (typeof MODULE_ACCESS_ROWS)[number]["key"],
+  modules: PermissionCatalog["modules"],
+): string {
+  if (key === "base") return "Siempre activo";
+  if (!modules) return "Según cada empresa";
+  const row = modules.find((item) => item.key === key);
+  return row?.enabled ? "Activo" : "Apagado";
+}
+
 /** Cuenta módulos con al menos un permiso. */
 function modulesWithAccess(
   catalog: PermissionCatalog | null,
@@ -124,6 +188,13 @@ export function Roles() {
   const [businesses, setBusinesses] = useState<Business[]>([]);
   /** Empresa de contexto S3b; vacío = catálogo completo. */
   const [catalogBusinessId, setCatalogBusinessId] = useState("");
+  /**
+   * Superadmin: empresa del filtro (vacío = Todas).
+   * Tenant: siempre su empresa, para ocultar Prevención apagada.
+   */
+  const catalogScopeBusinessId = isSuperadmin
+    ? catalogBusinessId
+    : (user?.businessId ?? "");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -153,7 +224,7 @@ export function Roles() {
         listRolesRequest(accessToken, true),
         getPermissionCatalogRequest(
           accessToken,
-          catalogBusinessId || undefined,
+          catalogScopeBusinessId || undefined,
         ),
         // Filtro empresa de matriz: solo superadmin ve todas las empresas.
         isSuperadmin
@@ -177,7 +248,7 @@ export function Roles() {
     } finally {
       setLoading(false);
     }
-  }, [accessToken, canRead, catalogBusinessId, isSuperadmin, showToast]);
+  }, [accessToken, canRead, catalogScopeBusinessId, isSuperadmin, showToast]);
 
   useEffect(() => {
     void load();
@@ -246,9 +317,9 @@ export function Roles() {
 
     setSubmitting(true);
     try {
-      const permissions = mapToPermissions(permMap);
+      const permissions = permissionsForSave(permMap, catalog);
       /** Contexto de módulos: no borrar permisos de submódulos apagados. */
-      const scopeBusinessId = catalogBusinessId || undefined;
+      const scopeBusinessId = catalogScopeBusinessId || undefined;
       if (creating) {
         if (!canCreate) return;
         const created = await createRoleRequest(accessToken, {
@@ -514,6 +585,60 @@ export function Roles() {
                         );
                       })}
                     </div>
+                  </div>
+
+                  {/* Tabla permiso → módulo: lectura; interruptores viven en Empresas. */}
+                  <div className="mb-5 overflow-x-auto rounded-[var(--radius-md)] border border-[var(--color-tremor-border)]">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--color-tremor-border)] px-3 py-2">
+                      <p className="text-[13px] font-medium text-[var(--color-nachipa-title)]">
+                        Acceso por módulo
+                      </p>
+                      <p className="text-[12px] text-[var(--color-nachipa-secondary)]">
+                        {isSuperadmin ? (
+                          <>
+                            Los interruptores se cambian en{" "}
+                            <Link
+                              to="/empresas"
+                              className="font-medium text-[var(--color-nachipa-primary,#004c8c)] hover:underline"
+                            >
+                              Empresas
+                            </Link>
+                            .
+                          </>
+                        ) : (
+                          "Prevención apagada no oculta tripulación ni documentos."
+                        )}
+                      </p>
+                    </div>
+                    <table className="w-full min-w-[480px] border-collapse text-left text-[12px]">
+                      <thead>
+                        <tr>
+                          <TableHeaderCell rounded="left">Permiso</TableHeaderCell>
+                          <TableHeaderCell>Módulo</TableHeaderCell>
+                          <th className="h-9 rounded-r-lg border-b border-[var(--color-tremor-border)] bg-[var(--color-table-head-bg,#f8f9fb)] px-3 text-[12px] font-semibold text-[var(--color-table-head-text,#6b6b73)]">
+                            Estado
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {MODULE_ACCESS_ROWS.map((row) => (
+                          <tr
+                            key={row.key}
+                            className="border-t border-[var(--color-nachipa-border-subtle)]"
+                          >
+                            <td className="h-10 px-3 text-[12px] text-[var(--color-nachipa-body)]">
+                              {row.permissions}
+                            </td>
+                            <td className="h-10 px-3 text-[13px] font-medium text-[var(--color-nachipa-title)]">
+                              {row.module}
+                            </td>
+                            <td className="h-10 px-3 text-[12px] text-[var(--color-nachipa-secondary)]">
+                              {moduleStatusLabel(row.key, catalog?.modules ?? null)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
 
                   <div className="overflow-x-auto rounded-[var(--radius-md)] border border-[var(--color-tremor-border)]">

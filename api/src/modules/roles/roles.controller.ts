@@ -42,9 +42,27 @@ export async function getPermissionCatalogHandler(
   req: Request,
   res: Response,
 ): Promise<void> {
+  if (!req.user) {
+    throw new AppError(401, "unauthorized", "Token requerido");
+  }
   const query = req.query as { businessId?: string };
+  /**
+   * Superadmin elige empresa o ve el catálogo completo.
+   * El resto siempre filtra por su tenant: no puede pedir otra empresa.
+   */
+  const businessId =
+    req.user.internalRol === "superadmin"
+      ? query.businessId
+      : (req.user.businessId ?? undefined);
+  if (req.user.internalRol !== "superadmin" && !businessId) {
+    throw new AppError(
+      403,
+      "forbidden",
+      "Tu usuario no tiene una empresa asignada",
+    );
+  }
   const catalog = await getPermissionCatalog({
-    businessId: query.businessId,
+    businessId,
   });
   res.status(200).json(permissionCatalogResponseSchema.parse(catalog));
 }
