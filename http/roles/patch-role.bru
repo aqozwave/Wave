@@ -26,6 +26,9 @@ body:json {
 
 docs {
   Solo superadmin. Definí roleId en el entorno.
+  Guardar un rol de sistema sin businessId (catálogo Todas) no debe
+  fallar aunque la empresa del actor tenga Contratistas apagado.
+  Con businessId: se conservan en BD los permisos de módulos off.
 }
 
 script:pre-request {

@@ -15,9 +15,10 @@ auth:bearer {
 }
 
 docs {
-  Solo superadmin. Matriz de permisos para la UI.
-  Sin businessId: catálogo completo (incluye Prevención).
-  Con ?businessId=: filtra filas según business_modules (S3b / R-04).
+  Matriz de permisos para la UI.
+  Superadmin sin businessId: catálogo completo (incluye Prevención).
+  Superadmin con ?businessId=: filtra filas según business_modules (S3b / R-04).
+  Admin de empresa: ignora el query y filtra siempre por su tenant.
 }
 
 script:pre-request {
