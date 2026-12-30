@@ -48,6 +48,11 @@ export const PERMISSION_RESOURCE = {
    * Ver=read, Crear=cargar/subir, Editar=update, Desactivar=quitar.
    */
   EMBARCADOS_DOCS: "embarcados.docs",
+  /**
+   * Bitácora de la ficha del tripulante.
+   * Ver, Crear; Editar y Desactivar aplican solo a entradas manuales propias.
+   */
+  EMBARCADOS_LOG: "embarcados.log",
   CURSOS_CATALOG: "cursos.catalog",
   CURSOS_ASSIGNMENTS: "cursos.assignments",
   CURSOS_ASSIGNMENTS_ASSIGN: "cursos.assignments.assign",
@@ -243,6 +248,12 @@ export const PERMISSION_CATALOG: PermissionCatalogModule[] = [
         hint: "Ver y subir · Prevencionista y Administrador",
         actions: PERMISSION_ACTIONS,
       },
+      {
+        resource: PERMISSION_RESOURCE.EMBARCADOS_LOG,
+        label: "Bitácora del tripulante",
+        hint: "Editar y Desactivar: solo entradas propias. Superadmin y Administrador tienen acceso total.",
+        actions: PERMISSION_ACTIONS,
+      },
     ],
   },
   {
@@ -423,6 +434,14 @@ function readOnly(resource: string) {
   return { resource, actions: [PERMISSION_ACTION.READ] };
 }
 
+/** Bitácora: ver y agregar. Editar y eliminar se habilitan a mano desde Roles. */
+function crewLogReadCreate() {
+  return {
+    resource: PERMISSION_RESOURCE.EMBARCADOS_LOG,
+    actions: [PERMISSION_ACTION.READ, PERMISSION_ACTION.CREATE],
+  };
+}
+
 /** CRUD sin receive (aunque el catálogo del resource lo ofrezca). */
 function crudOnly(resource: string) {
   return { resource, actions: [...PERMISSION_ACTIONS] };
@@ -455,6 +474,7 @@ export const SYSTEM_ROLE_DEFS = [
       allActions(PERMISSION_RESOURCE.MAESTROS_MUELLES),
       allActions(PERMISSION_RESOURCE.MAESTROS_TRAVESIAS),
       allActions(PERMISSION_RESOURCE.EMBARCADOS),
+      allActions(PERMISSION_RESOURCE.EMBARCADOS_LOG),
       /** Figma: Ver y subir · Administrador. */
       allActions(PERMISSION_RESOURCE.EMBARCADOS_DOCS),
       allActions(PERMISSION_RESOURCE.CURSOS_CATALOG),
@@ -500,6 +520,7 @@ export const SYSTEM_ROLE_DEFS = [
     permissions: [
       readOnly(PERMISSION_RESOURCE.DASHBOARD),
       allActions(PERMISSION_RESOURCE.EMBARCADOS),
+      crewLogReadCreate(),
       allActions(PERMISSION_RESOURCE.EMBARCADOS_DOCS),
       allActions(PERMISSION_RESOURCE.MAESTROS_USERS),
       readOnly(PERMISSION_RESOURCE.MAESTROS_LOCATIONS),
@@ -528,6 +549,7 @@ export const SYSTEM_ROLE_DEFS = [
       readOnly(PERMISSION_RESOURCE.DASHBOARD),
       /** CRUD completo de tripulantes embarcados. */
       allActions(PERMISSION_RESOURCE.EMBARCADOS),
+      crewLogReadCreate(),
       /** Figma: Ver y subir · Prevencionista. */
       allActions(PERMISSION_RESOURCE.EMBARCADOS_DOCS),
       allActions(PERMISSION_RESOURCE.CONTRACTORS),
@@ -574,6 +596,7 @@ export const SYSTEM_ROLE_DEFS = [
         resource: PERMISSION_RESOURCE.EMBARCADOS,
         actions: [PERMISSION_ACTION.READ, PERMISSION_ACTION.UPDATE],
       },
+      crewLogReadCreate(),
       {
         resource: PERMISSION_RESOURCE.EMBARCADOS_DOCS,
         actions: [
@@ -612,6 +635,7 @@ export const SYSTEM_ROLE_DEFS = [
     permissions: [
       readOnly(PERMISSION_RESOURCE.DASHBOARD),
       readOnly(PERMISSION_RESOURCE.EMBARCADOS),
+      readOnly(PERMISSION_RESOURCE.EMBARCADOS_LOG),
       /** Solo ver los docs que crewCanView permita en el API. */
       readOnly(PERMISSION_RESOURCE.EMBARCADOS_DOCS),
       readOnly(PERMISSION_RESOURCE.CURSOS_ASSIGNMENTS),
@@ -627,6 +651,7 @@ export const SYSTEM_ROLE_DEFS = [
     permissions: [
       readOnly(PERMISSION_RESOURCE.DASHBOARD),
       readOnly(PERMISSION_RESOURCE.EMBARCADOS),
+      readOnly(PERMISSION_RESOURCE.EMBARCADOS_LOG),
       readOnly(PERMISSION_RESOURCE.EMBARCADOS_DOCS),
       {
         resource: PERMISSION_RESOURCE.CURSOS_ASSIGNMENTS,

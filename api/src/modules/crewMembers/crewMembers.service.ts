@@ -6,6 +6,11 @@ import {
 } from "../../lib/dataScope.js";
 import { AppError } from "../../lib/errors.js";
 import { hashPassword } from "../../lib/password.js";
+import {
+  PERMISSION_ACTION,
+  PERMISSION_RESOURCE,
+  SYSTEM_ROLE_KEY,
+} from "../../lib/permissions.js";
 import { prisma } from "../../lib/prisma.js";
 import { requestPasswordReset } from "../auth/auth.service.js";
 import type { AuthUser } from "../auth/auth.schemas.js";
@@ -15,6 +20,8 @@ import {
   reconcileCrewMemberCertificateCourses,
 } from "../crewMemberCourses/crewMemberCourses.service.js";
 import { createCrewMemberDocument } from "../crewMemberDocuments/crewMemberDocuments.service.js";
+import { actorHasPermission } from "../roles/roles.service.js";
+import { CREW_HISTORY_DOC_PREFIX } from "./crewMembers.schemas.js";
 import type {
   ChangeCrewMemberAccessRoleBody,
   CreateCrewMemberBody,
@@ -23,10 +30,12 @@ import type {
   CrewHistoryItem,
   CrewMemberLogEntryResponse,
   CrewMemberResponse,
+  DeletedCrewHistoryEvent,
   GrantCrewMemberAccessBody,
   ListCrewMemberHistoryQuery,
   ListCrewMembersQuery,
   UpdateCrewMemberBody,
+  UpdateCrewMemberLogEntryBody,
 } from "./crewMembers.schemas.js";
 
 /**
@@ -1329,7 +1338,10 @@ function fromToDetail(
   return fallback;
 }
 
-/** Mapea action/resource/metadata → categoría e ítem legible. */
+/**
+ * Mapea action/resource/metadata → categoría e ítem legible.
+ * canDelete indica si quien consulta puede quitar el evento.
+ */
 function mapCrewAuditEvent(row: {
   id: string;
   action: string;
@@ -1340,7 +1352,7 @@ function mapCrewAuditEvent(row: {
   success: boolean;
   metadata: unknown;
   createdAt: Date;
-}): CrewHistoryItem | null {
+}, canDelete: boolean): CrewHistoryItem | null {
   const meta =
     row.metadata &&
     typeof row.metadata === "object" &&
@@ -1481,6 +1493,8 @@ function mapCrewAuditEvent(row: {
     actor,
     attachmentName: null,
     source: "audit",
+    canDelete,
+    canEdit: false,
   };
 }
 
@@ -1551,7 +1565,8 @@ export async function createCrewMemberLogEntry(
   crewMemberId: string,
   body: CreateCrewMemberLogEntryBody,
 ): Promise<CrewMemberLogEntryResponse> {
-  await getCrewMemberById(actor, crewMemberId);
+  const crew = await getCrewMemberById(actor, crewMemberId);
+  await assertCrewLogPermission(actor, crew.businessId, PERMISSION_ACTION.CREATE);
 
   const occurredAt = body.occurredAt ? new Date(body.occurredAt) : new Date();
 
@@ -1583,13 +1598,166 @@ export async function createCrewMemberLogEntry(
   return toLogEntryResponse(row);
 }
 
+/** metadata.kind de la marca que oculta un evento automático de la bitácora. */
+const HIDDEN_HISTORY_EVENT_KIND = "crew_history_event_hidden";
+
+
+/** Superadmin y Administrador (en su empresa) tienen acceso total a la bitácora. */
+function hasFullCrewLogAccess(actor: Actor, crewBusinessId: string): boolean {
+  return (
+    actor.internalRol === SYSTEM_ROLE_KEY.SUPERADMIN ||
+    (actor.internalRol === SYSTEM_ROLE_KEY.ADMIN &&
+      actor.businessId === crewBusinessId)
+  );
+}
+
+/** Exige una acción de la bitácora; los administradores pasan siempre. */
+async function assertCrewLogPermission(
+  actor: Actor,
+  crewBusinessId: string,
+  action: string,
+): Promise<void> {
+  if (hasFullCrewLogAccess(actor, crewBusinessId)) return;
+  const allowed = await actorHasPermission(
+    actor,
+    PERMISSION_RESOURCE.EMBARCADOS_LOG,
+    action,
+  );
+  if (!allowed) {
+    throw new AppError(403, "forbidden", "No tienes permiso para esta acción");
+  }
+}
+
+/** Alcance del usuario para editar o eliminar en la bitácora de un tripulante. */
+type CrewLogAccess = {
+  /** Superadmin o Administrador: cualquier evento. */
+  any: boolean;
+  /** Resto con el check de Roles: solo sus entradas manuales. */
+  own: boolean;
+};
+
+/** Resuelve el alcance del usuario para una acción (editar o eliminar). */
+async function resolveCrewLogAccess(
+  actor: Actor,
+  crewBusinessId: string,
+  action: string,
+): Promise<CrewLogAccess> {
+  if (hasFullCrewLogAccess(actor, crewBusinessId)) {
+    return { any: true, own: true };
+  }
+  const own = await actorHasPermission(
+    actor,
+    PERMISSION_RESOURCE.EMBARCADOS_LOG,
+    action,
+  );
+  return { any: false, own };
+}
+
+/** Indica si el alcance cubre una entrada de bitácora. */
+function canManageLogEntry(
+  access: CrewLogAccess,
+  actorId: string,
+  entry: { kind: string; createdById: string | null },
+): boolean {
+  if (access.any) return true;
+  // training lo genera una sesión de capacitación: no es una entrada manual.
+  return (
+    access.own && entry.kind !== "training" && entry.createdById === actorId
+  );
+}
+
+/** Solo se editan entradas manuales, también para administradores. */
+function canEditLogEntry(
+  access: CrewLogAccess,
+  actorId: string,
+  entry: { kind: string; createdById: string | null },
+): boolean {
+  return entry.kind !== "training" && canManageLogEntry(access, actorId, entry);
+}
+
+/**
+ * Corrige tipo, nota o fecha de una entrada manual.
+ * Devuelve también los valores anteriores para dejarlos en auditoría.
+ */
+export async function updateCrewMemberLogEntry(
+  actor: Actor,
+  crewMemberId: string,
+  entryId: string,
+  body: UpdateCrewMemberLogEntryBody,
+): Promise<{
+  entry: CrewMemberLogEntryResponse;
+  previous: CrewMemberLogEntryResponse;
+}> {
+  const crew = await getCrewMemberById(actor, crewMemberId);
+  const access = await resolveCrewLogAccess(
+    actor,
+    crew.businessId,
+    PERMISSION_ACTION.UPDATE,
+  );
+  if (!access.any && !access.own) {
+    throw new AppError(403, "forbidden", "No tienes permiso para esta acción");
+  }
+
+  const existing = await prisma.crewMemberLogEntry.findFirst({
+    where: { id: entryId, crewMemberId, deletedAt: null },
+    include: { document: { select: { deletedAt: true } } },
+  });
+  if (!existing) {
+    throw new AppError(
+      404,
+      "log_entry_not_found",
+      "Entrada de bitácora no encontrada",
+    );
+  }
+  if (!canEditLogEntry(access, actor.id, existing)) {
+    throw new AppError(
+      403,
+      "forbidden",
+      existing.kind === "training"
+        ? "Las entradas generadas por capacitaciones no se pueden editar"
+        : "Solo puedes editar las entradas que creaste",
+    );
+  }
+  // Misma regla que al crear: el adjunto solo existe en amonestaciones.
+  const hasAttachment = existing.document && !existing.document.deletedAt;
+  if (hasAttachment && body.kind && body.kind !== "sanction") {
+    throw new AppError(
+      400,
+      "validation_error",
+      "Una amonestación con adjunto no puede cambiar de tipo",
+    );
+  }
+
+  const row = await prisma.crewMemberLogEntry.update({
+    where: { id: existing.id },
+    data: {
+      kind: body.kind,
+      note: body.note,
+      occurredAt: body.occurredAt ? new Date(body.occurredAt) : undefined,
+    },
+  });
+
+  return {
+    entry: toLogEntryResponse(row),
+    previous: toLogEntryResponse(existing),
+  };
+}
+
 /** Soft delete de una entrada manual de bitácora. */
 export async function deleteCrewMemberLogEntry(
   actor: Actor,
   crewMemberId: string,
   entryId: string,
 ): Promise<CrewMemberLogEntryResponse> {
-  await getCrewMemberById(actor, crewMemberId);
+  const crew = await getCrewMemberById(actor, crewMemberId);
+  const access = await resolveCrewLogAccess(
+    actor,
+    crew.businessId,
+    PERMISSION_ACTION.DEACTIVATE,
+  );
+  if (!access.any && !access.own) {
+    throw new AppError(403, "forbidden", "No tienes permiso para esta acción");
+  }
 
   const existing = await prisma.crewMemberLogEntry.findFirst({
     where: { id: entryId, crewMemberId, deletedAt: null },
@@ -1601,6 +1769,13 @@ export async function deleteCrewMemberLogEntry(
       "Entrada de bitácora no encontrada",
     );
   }
+  if (!canManageLogEntry(access, actor.id, existing)) {
+    throw new AppError(
+      403,
+      "forbidden",
+      "Solo puedes eliminar las entradas que creaste",
+    );
+  }
 
   const row = await prisma.crewMemberLogEntry.update({
     where: { id: existing.id },
@@ -1608,6 +1783,168 @@ export async function deleteCrewMemberLogEntry(
   });
 
   return toLogEntryResponse(row);
+}
+
+/** Filtros de activity_logs que alimentan la bitácora de un tripulante. */
+async function crewAuditFilters(
+  crewMemberId: string,
+): Promise<Prisma.ActivityLogWhereInput[]> {
+  const courseRows = await prisma.crewMemberCourse.findMany({
+    where: { crewMemberId },
+    select: { id: true },
+  });
+  const courseIds = courseRows.map((c) => c.id);
+
+  const orFilters: Prisma.ActivityLogWhereInput[] = [
+    { resource: "crewMember", resourceId: crewMemberId },
+    // Asignaciones auditadas antes del fix (resource=training + metadata.crewMemberId).
+    {
+      resource: "training",
+      metadata: { path: ["crewMemberId"], equals: crewMemberId },
+    },
+  ];
+  if (courseIds.length > 0) {
+    orFilters.push({
+      resource: "crewMemberCourse",
+      resourceId: { in: courseIds },
+    });
+  }
+  return orFilters;
+}
+
+/**
+ * Ids que no deben verse en la bitácora: eventos ocultados y sus marcas.
+ * La marca vive en activity_logs, así se conserva el registro original.
+ */
+async function loadHiddenHistoryIds(crewMemberId: string): Promise<{
+  auditIds: string[];
+  documentIds: string[];
+}> {
+  const marks = await prisma.activityLog.findMany({
+    where: {
+      resource: "crewMember",
+      resourceId: crewMemberId,
+      action: "DELETE",
+      metadata: { path: ["kind"], equals: HIDDEN_HISTORY_EVENT_KIND },
+    },
+    select: { id: true, metadata: true },
+  });
+
+  const auditIds: string[] = [];
+  const documentIds: string[] = [];
+  for (const mark of marks) {
+    auditIds.push(mark.id);
+    const meta = (mark.metadata ?? {}) as Record<string, unknown>;
+    const eventId = metadataString(meta, "eventId");
+    if (!eventId) continue;
+    if (eventId.startsWith(CREW_HISTORY_DOC_PREFIX)) {
+      documentIds.push(eventId.slice(CREW_HISTORY_DOC_PREFIX.length));
+    } else {
+      auditIds.push(eventId);
+    }
+  }
+  return { auditIds, documentIds };
+}
+
+/** Título del evento automático o de documento; null si no está visible en esta bitácora. */
+async function findHideableEventTitle(
+  crewMemberId: string,
+  eventId: string,
+): Promise<string | null> {
+  const hidden = await loadHiddenHistoryIds(crewMemberId);
+
+  if (eventId.startsWith(CREW_HISTORY_DOC_PREFIX)) {
+    const documentId = eventId.slice(CREW_HISTORY_DOC_PREFIX.length);
+    if (hidden.documentIds.includes(documentId)) return null;
+    const doc = await prisma.crewMemberDocument.findFirst({
+      where: { id: documentId, crewMemberId, deletedAt: null },
+      include: { documentType: { select: { name: true } } },
+    });
+    return doc ? `${doc.documentType.name} subido` : null;
+  }
+
+  if (hidden.auditIds.includes(eventId)) return null;
+  const row = await prisma.activityLog.findFirst({
+    where: { id: eventId, OR: await crewAuditFilters(crewMemberId) },
+  });
+  return row ? (mapCrewAuditEvent(row, true)?.title ?? null) : null;
+}
+
+/**
+ * Quita un evento de la bitácora sin tocar los datos del tripulante.
+ * Entradas manuales: soft delete. Automáticos y documentos: se ocultan.
+ * Devuelve logEntry solo en el primer caso, para auditarlo en el controller.
+ */
+export async function deleteCrewHistoryEvent(
+  actor: Actor & Pick<AuthUser, "username" | "email">,
+  crewMemberId: string,
+  rawEventId: string,
+): Promise<{
+  deleted: DeletedCrewHistoryEvent;
+  logEntry: CrewMemberLogEntryResponse | null;
+}> {
+  const crew = await getCrewMemberById(actor, crewMemberId);
+  // Los ids se comparan como texto en metadata: se normalizan a minúsculas.
+  const eventId = rawEventId.toLowerCase();
+  const access = await resolveCrewLogAccess(
+    actor,
+    crew.businessId,
+    PERMISSION_ACTION.DEACTIVATE,
+  );
+  if (!access.any && !access.own) {
+    throw new AppError(403, "forbidden", "No tienes permiso para esta acción");
+  }
+
+  const isDocument = eventId.startsWith(CREW_HISTORY_DOC_PREFIX);
+  const entry = isDocument
+    ? null
+    : await prisma.crewMemberLogEntry.findFirst({
+        where: { id: eventId, crewMemberId: crew.id, deletedAt: null },
+        select: { id: true },
+      });
+  if (entry) {
+    const logEntry = await deleteCrewMemberLogEntry(
+      actor,
+      crew.id,
+      eventId,
+    );
+    return { deleted: { id: eventId, source: "log_entry" }, logEntry };
+  }
+
+  if (!access.any) {
+    throw new AppError(
+      403,
+      "forbidden",
+      "Solo un administrador puede eliminar este evento",
+    );
+  }
+
+  const title = await findHideableEventTitle(crew.id, eventId);
+  if (title === null) {
+    throw new AppError(
+      404,
+      "history_event_not_found",
+      "Evento de bitácora no encontrado",
+    );
+  }
+
+  const source = isDocument ? "document" : "audit";
+  // Se escribe con await: si la marca falla, el evento sigue visible y la API responde error.
+  await prisma.activityLog.create({
+    data: {
+      action: "DELETE",
+      resource: "crewMember",
+      resourceId: crew.id,
+      actorId: actor.id,
+      actorUsername: actor.username,
+      actorEmail: actor.email,
+      actorRole: actor.internalRol,
+      targetLabel: `Evento quitado de la bitácora de ${crew.firstName} ${crew.lastName}: ${title}`,
+      metadata: { kind: HIDDEN_HISTORY_EVENT_KIND, eventId, source },
+    },
+  });
+
+  return { deleted: { id: eventId, source }, logEntry: null };
 }
 
 /**
@@ -1632,32 +1969,25 @@ export async function listCrewMemberHistory(
   page: number;
   limit: number;
 }> {
-  await getCrewMemberById(actor, crewMemberId);
+  const crew = await getCrewMemberById(actor, crewMemberId);
 
-  const courseRows = await prisma.crewMemberCourse.findMany({
-    where: { crewMemberId },
-    select: { id: true },
-  });
-  const courseIds = courseRows.map((c) => c.id);
+  await assertCrewLogPermission(actor, crew.businessId, PERMISSION_ACTION.READ);
 
-  const orFilters: Prisma.ActivityLogWhereInput[] = [
-    { resource: "crewMember", resourceId: crewMemberId },
-    // Asignaciones auditadas antes del fix (resource=training + metadata.crewMemberId).
-    {
-      resource: "training",
-      metadata: { path: ["crewMemberId"], equals: crewMemberId },
-    },
-  ];
-  if (courseIds.length > 0) {
-    orFilters.push({
-      resource: "crewMemberCourse",
-      resourceId: { in: courseIds },
-    });
-  }
+  const [orFilters, hidden, access, editAccess] = await Promise.all([
+    crewAuditFilters(crewMemberId),
+    loadHiddenHistoryIds(crew.id),
+    resolveCrewLogAccess(actor, crew.businessId, PERMISSION_ACTION.DEACTIVATE),
+    resolveCrewLogAccess(actor, crew.businessId, PERMISSION_ACTION.UPDATE),
+  ]);
 
+  // Se excluyen en la consulta para que los ocultos no ocupen lugar del tope.
   const [documents, auditRows, logEntries] = await Promise.all([
     prisma.crewMemberDocument.findMany({
-      where: { crewMemberId, deletedAt: null },
+      where: {
+        crewMemberId,
+        deletedAt: null,
+        id: { notIn: hidden.documentIds },
+      },
       include: {
         documentType: { select: { name: true, code: true } },
       },
@@ -1665,7 +1995,7 @@ export async function listCrewMemberHistory(
       take: 100,
     }),
     prisma.activityLog.findMany({
-      where: { OR: orFilters },
+      where: { OR: orFilters, id: { notIn: hidden.auditIds } },
       orderBy: { createdAt: "desc" },
       take: 200,
     }),
@@ -1683,7 +2013,7 @@ export async function listCrewMemberHistory(
   ]);
 
   const docEvents: CrewHistoryItem[] = documents.map((doc) => ({
-    id: `doc:${doc.id}`,
+    id: `${CREW_HISTORY_DOC_PREFIX}${doc.id}`,
     createdAt: doc.createdAt.toISOString(),
     title: `${doc.documentType.name} subido`,
     detail: doc.documentType.code,
@@ -1694,10 +2024,12 @@ export async function listCrewMemberHistory(
     actor: null,
     attachmentName: doc.originalName,
     source: "document" as const,
+    canDelete: access.any,
+    canEdit: false,
   }));
 
   const auditEvents = auditRows
-    .map(mapCrewAuditEvent)
+    .map((row) => mapCrewAuditEvent(row, access.any))
     .filter((e): e is CrewHistoryItem => e !== null);
 
   const logEvents: CrewHistoryItem[] = logEntries.map((entry) => {
@@ -1721,6 +2053,8 @@ export async function listCrewMemberHistory(
       actor: entry.createdBy?.username || entry.createdBy?.email || null,
       attachmentName,
       source: "log_entry" as const,
+      canDelete: canManageLogEntry(access, actor.id, entry),
+      canEdit: canEditLogEntry(editAccess, actor.id, entry),
     };
   });
 

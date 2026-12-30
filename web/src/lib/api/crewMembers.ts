@@ -1,4 +1,9 @@
-import { ApiError, type ApiErrorBody } from "./auth";
+import {
+  ApiError,
+  userHasPermission,
+  type ApiErrorBody,
+  type AuthUser,
+} from "./auth";
 
 /** Tripulante tal como lo responde la API. */
 export type CrewMember = {
@@ -282,7 +287,7 @@ export type CrewHistoryCategory =
   | "sanction"
   | "boarding";
 
-/** Origen del ítem en timeline (solo log_entry se puede borrar en UI). */
+/** Origen del ítem en timeline (auditoría, documento o entrada manual). */
 export type CrewHistorySource = "audit" | "document" | "log_entry";
 
 /** Ítem de timeline de bitácora. */
@@ -304,7 +309,26 @@ export type CrewHistoryItem = {
   actor: string | null;
   attachmentName: string | null;
   source: CrewHistorySource;
+  /** Lo calcula la API: true si el usuario actual puede eliminar el evento. */
+  canDelete: boolean;
+  /** Lo calcula la API: true si el usuario actual puede editar la entrada. */
+  canEdit: boolean;
 };
+
+/**
+ * Permiso para ver o crear en la bitácora de un tripulante.
+ * Igual que en la API, el Administrador tiene acceso total en su empresa.
+ */
+export function hasCrewLogPermission(
+  user: AuthUser | null | undefined,
+  crewBusinessId: string | undefined,
+  action: "read" | "create",
+): boolean {
+  if (user?.internalRol === "admin" && user.businessId === crewBusinessId) {
+    return true;
+  }
+  return userHasPermission(user, "embarcados.log", action);
+}
 
 /** kind de entrada manual de bitácora. */
 export type CrewLogEntryKind = "observation" | "sanction" | "boarding";
@@ -411,14 +435,42 @@ export async function createCrewMemberLogEntryRequest(
   return body as CrewMemberLogEntry;
 }
 
-/** DELETE /api/v1/crew-members/:id/log-entries/:entryId — soft delete. */
-export async function deleteCrewMemberLogEntryRequest(
+/** Campos editables de una entrada manual (el adjunto no se cambia). */
+export type UpdateCrewMemberLogEntryBody = Partial<
+  Pick<CreateCrewMemberLogEntryBody, "kind" | "note" | "occurredAt">
+>;
+
+/** PATCH /api/v1/crew-members/:id/log-entries/:entryId — corrige una entrada. */
+export async function updateCrewMemberLogEntryRequest(
   accessToken: string,
   crewMemberId: string,
   entryId: string,
+  payload: UpdateCrewMemberLogEntryBody,
 ): Promise<CrewMemberLogEntry> {
   const res = await fetch(
     `/api/v1/crew-members/${crewMemberId}/log-entries/${entryId}`,
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    },
+  );
+  const body: unknown = await res.json().catch(() => null);
+  if (!res.ok) throw toApiError(res, body);
+  return body as CrewMemberLogEntry;
+}
+
+/** DELETE /api/v1/crew-members/:id/history/:eventId — quita un evento de la bitácora. */
+export async function deleteCrewHistoryEventRequest(
+  accessToken: string,
+  crewMemberId: string,
+  eventId: string,
+): Promise<{ id: string; source: CrewHistorySource }> {
+  const res = await fetch(
+    `/api/v1/crew-members/${crewMemberId}/history/${encodeURIComponent(eventId)}`,
     {
       method: "DELETE",
       headers: { Authorization: `Bearer ${accessToken}` },
@@ -426,5 +478,5 @@ export async function deleteCrewMemberLogEntryRequest(
   );
   const body: unknown = await res.json().catch(() => null);
   if (!res.ok) throw toApiError(res, body);
-  return body as CrewMemberLogEntry;
+  return body as { id: string; source: CrewHistorySource };
 }

@@ -1,0 +1,52 @@
+meta {
+  name: Patch crew member log entry
+  type: http
+  seq: 43
+}
+
+patch {
+  url: {{baseUrl}}/api/v1/crew-members/{{crewMemberId}}/log-entries/{{crewLogEntryId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "note": "Nota corregida",
+    "occurredAt": "2026-11-12T12:00:00.000Z"
+  }
+}
+
+docs {
+  Edita kind, note u occurredAt de una entrada manual. El adjunto no se edita.
+  Superadmin y Administrador (en su empresa): cualquier entrada manual.
+  Otros roles con embarcados.log:update: solo entradas propias. Si no, 403.
+  Variables: accessToken, crewMemberId, crewLogEntryId.
+}
+
+script:pre-request {
+  const token = bru.getVar("accessToken") || bru.getEnvVar("accessToken");
+  const crewMemberId = bru.getEnvVar("crewMemberId");
+  const crewLogEntryId = bru.getEnvVar("crewLogEntryId");
+  if (!token) throw new Error("Sin accessToken");
+  if (!crewMemberId) throw new Error("Sin crewMemberId");
+  if (!crewLogEntryId) throw new Error("Sin crewLogEntryId");
+}
+
+assert {
+  res.status: eq 200
+  res.body.id: isDefined
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

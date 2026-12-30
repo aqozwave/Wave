@@ -65,6 +65,7 @@ import {
   changeCrewMemberAccessRoleHandler,
   createCrewMemberHandler,
   createCrewMemberLogEntryHandler,
+  deleteCrewHistoryEventHandler,
   deleteCrewMemberHandler,
   deleteCrewMemberLogEntryHandler,
   getCrewMemberAccessHandler,
@@ -74,11 +75,13 @@ import {
   listCrewMembersHandler,
   revokeCrewMemberAccessHandler,
   updateCrewMemberHandler,
+  updateCrewMemberLogEntryHandler,
 } from "./crewMembers.controller.js";
 import {
   changeCrewMemberAccessRoleRequestSchema,
   createCrewMemberLogEntryRequestSchema,
   createCrewMemberRequestSchema,
+  deleteCrewHistoryEventRequestSchema,
   deleteCrewMemberLogEntryRequestSchema,
   deleteCrewMemberRequestSchema,
   getCrewMemberAccessRequestSchema,
@@ -87,6 +90,7 @@ import {
   listCrewMemberHistoryRequestSchema,
   listCrewMembersRequestSchema,
   revokeCrewMemberAccessRequestSchema,
+  updateCrewMemberLogEntryRequestSchema,
   updateCrewMemberRequestSchema,
 } from "./crewMembers.schemas.js";
 
@@ -113,6 +117,8 @@ crewMembersRouter.post(
   createCrewMemberHandler,
 );
 
+// Bitácora: aquí solo se exige ver la ficha. Los permisos embarcados.log.*
+// se validan en el service, porque los administradores tienen acceso total fijo.
 crewMembersRouter.get(
   "/:id/history",
   authenticate,
@@ -121,18 +127,34 @@ crewMembersRouter.get(
   listCrewMemberHistoryHandler,
 );
 
+crewMembersRouter.delete(
+  "/:id/history/:eventId",
+  authenticate,
+  requirePermission(PERMISSION_RESOURCE.EMBARCADOS, PERMISSION_ACTION.READ),
+  validate(deleteCrewHistoryEventRequestSchema),
+  deleteCrewHistoryEventHandler,
+);
+
 crewMembersRouter.post(
   "/:id/log-entries",
   authenticate,
-  requirePermission(PERMISSION_RESOURCE.EMBARCADOS, PERMISSION_ACTION.UPDATE),
+  requirePermission(PERMISSION_RESOURCE.EMBARCADOS, PERMISSION_ACTION.READ),
   validate(createCrewMemberLogEntryRequestSchema),
   createCrewMemberLogEntryHandler,
+);
+
+crewMembersRouter.patch(
+  "/:id/log-entries/:entryId",
+  authenticate,
+  requirePermission(PERMISSION_RESOURCE.EMBARCADOS, PERMISSION_ACTION.READ),
+  validate(updateCrewMemberLogEntryRequestSchema),
+  updateCrewMemberLogEntryHandler,
 );
 
 crewMembersRouter.delete(
   "/:id/log-entries/:entryId",
   authenticate,
-  requirePermission(PERMISSION_RESOURCE.EMBARCADOS, PERMISSION_ACTION.UPDATE),
+  requirePermission(PERMISSION_RESOURCE.EMBARCADOS, PERMISSION_ACTION.READ),
   validate(deleteCrewMemberLogEntryRequestSchema),
   deleteCrewMemberLogEntryHandler,
 );

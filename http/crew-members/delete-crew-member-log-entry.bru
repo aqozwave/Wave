@@ -16,6 +16,8 @@ auth:bearer {
 
 docs {
   Soft delete de entrada de bitácora. Variables: accessToken, crewMemberId, crewLogEntryId.
+  Superadmin y Administrador (en su empresa): cualquier entrada.
+  Otros roles con el permiso embarcados.log:deactivate: solo entradas manuales propias. Si no, 403.
 }
 
 script:pre-request {

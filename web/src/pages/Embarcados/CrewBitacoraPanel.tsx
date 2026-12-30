@@ -10,6 +10,7 @@ import {
   FileCheck,
   FileText,
   LogIn,
+  Pencil,
   Plus,
   Ship,
   Star,
@@ -29,8 +30,10 @@ import {
 } from "../../lib/api/crewMemberDocuments";
 import {
   createCrewMemberLogEntryRequest,
-  deleteCrewMemberLogEntryRequest,
+  deleteCrewHistoryEventRequest,
+  hasCrewLogPermission,
   listCrewMemberHistoryRequest,
+  updateCrewMemberLogEntryRequest,
   type CrewHistoryCategory,
   type CrewHistoryItem,
   type CrewHistorySummary,
@@ -92,7 +95,11 @@ const LOG_KIND_OPTIONS: { id: CrewLogEntryKind; label: string }[] = [
 
 /** YYYY-MM-DD local para input date. */
 function todayInputValue(): string {
-  const d = new Date();
+  return toDateInputValue(new Date());
+}
+
+/** Pasa una fecha al formato YYYY-MM-DD local que usa el input date. */
+function toDateInputValue(d: Date): string {
   const yyyy = d.getFullYear();
   const mm = String(d.getMonth() + 1).padStart(2, "0");
   const dd = String(d.getDate()).padStart(2, "0");
@@ -129,6 +136,23 @@ function formatTime(iso: string): string {
     minute: "2-digit",
     hour12: false,
   });
+}
+
+/** Tope de caracteres del detalle en la confirmación, para que el modal no crezca. */
+const DELETE_DETAIL_MAX = 160;
+
+/** Describe el evento en la confirmación para que se sepa cuál se va a eliminar. */
+function describeEventForDelete(item: CrewHistoryItem): string {
+  // En documentos el archivo identifica mejor el evento que el código del tipo.
+  const extra =
+    item.source === "document"
+      ? (item.attachmentName ?? item.detail)
+      : item.detail;
+  const parts = [formatDay(item.createdAt), item.title];
+  if (extra && !item.title.includes(extra)) {
+    parts.push(extra.slice(0, DELETE_DETAIL_MAX));
+  }
+  return parts.join(" · ");
 }
 
 /** Año del evento para agrupación. */
@@ -193,7 +217,8 @@ export function CrewBitacoraPanel({
 }: Props) {
   const { accessToken, user } = useAuth();
   const { showToast } = useToast();
-  const canManage = userHasPermission(user, "embarcados", "update");
+  /** Permiso Crear de "Bitácora del tripulante". */
+  const canManage = hasCrewLogPermission(user, businessId, "create");
   const canUploadDoc = userHasPermission(user, "embarcados.docs", "create");
 
   const [category, setCategory] = useState<CrewHistoryCategory>("all");
@@ -202,6 +227,8 @@ export function CrewBitacoraPanel({
   const [loading, setLoading] = useState(true);
 
   const [addOpen, setAddOpen] = useState(false);
+  /** Entrada en edición; null cuando el modal es de alta. */
+  const [editing, setEditing] = useState<CrewHistoryItem | null>(null);
   const [addKind, setAddKind] = useState<CrewLogEntryKind>("observation");
   const [addNote, setAddNote] = useState("");
   const [addDate, setAddDate] = useState(todayInputValue);
@@ -210,7 +237,7 @@ export function CrewBitacoraPanel({
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  /** Entrada pendiente de confirmar borrado (modal del sistema). */
+  /** Evento pendiente de confirmar borrado (modal del sistema). */
   const [pendingDelete, setPendingDelete] = useState<CrewHistoryItem | null>(
     null,
   );
@@ -305,6 +332,7 @@ export function CrewBitacoraPanel({
 
   /** Abre modal de alta con kind acorde al filtro. */
   function openAdd() {
+    setEditing(null);
     setAddKind(defaultKindForFilter(category));
     setAddNote("");
     setAddDate(todayInputValue());
@@ -313,16 +341,57 @@ export function CrewBitacoraPanel({
     setAddOpen(true);
   }
 
+  /** Abre el mismo modal con los datos de la entrada para corregirla. */
+  function openEdit(item: CrewHistoryItem) {
+    const kind = LOG_KIND_OPTIONS.find((opt) => opt.id === item.category);
+    if (!item.canEdit || !kind) return;
+    setEditing(item);
+    setAddKind(kind.id);
+    setAddNote(item.detail ?? "");
+    setAddDate(toDateInputValue(new Date(item.createdAt)));
+    setDocumentTypeId("");
+    setFile(null);
+    setAddOpen(true);
+  }
+
+  /** Guarda la corrección de la entrada y refresca la bitácora. */
+  async function saveEdit(item: CrewHistoryItem, note: string) {
+    if (!accessToken) return;
+    // Si el día no cambió se conserva la hora original de la entrada.
+    const dateChanged =
+      addDate !== toDateInputValue(new Date(item.createdAt));
+    setSaving(true);
+    try {
+      await updateCrewMemberLogEntryRequest(accessToken, crewMemberId, item.id, {
+        kind: addKind,
+        note,
+        ...(dateChanged ? { occurredAt: dateInputToIso(addDate) } : {}),
+      });
+      showToast("Entrada actualizada.", "success");
+      setAddOpen(false);
+      await reload();
+    } catch (err) {
+      showToast(
+        err instanceof ApiError
+          ? err.message
+          : "No se pudo guardar la entrada.",
+        "danger",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
   /** Cierra modal sin guardar. */
   function closeAdd() {
     if (saving) return;
     setAddOpen(false);
   }
 
-  /** Crea entrada (y adjunto si amonestación) y refresca timeline. */
+  /** Valida el formulario y guarda: edita o crea (con adjunto si amonestación). */
   async function onSubmitAdd(e: FormEvent) {
     e.preventDefault();
-    if (!accessToken || !canManage) return;
+    if (!accessToken || (!editing && !canManage)) return;
     const note = addNote.trim();
     if (!note) {
       showToast("Escribí una nota.", "danger");
@@ -330,6 +399,10 @@ export function CrewBitacoraPanel({
     }
     if (!addDate) {
       showToast("Indicá la fecha.", "danger");
+      return;
+    }
+    if (editing) {
+      await saveEdit(editing, note);
       return;
     }
     if (addKind === "sanction" && file) {
@@ -391,31 +464,30 @@ export function CrewBitacoraPanel({
     }
   }
 
-  /** Abre modal de confirmación para soft delete. */
+  /** Abre modal de confirmación antes de quitar un evento. */
   function requestDeleteEntry(item: CrewHistoryItem) {
-    if (!canManage || item.source !== "log_entry") return;
+    if (!item.canDelete) return;
     setPendingDelete(item);
   }
 
-  /** Confirma soft delete de una entrada manual. */
+  /** Confirma la eliminación del evento de la bitácora. */
   async function confirmDeleteEntry() {
-    if (!accessToken || !canManage || !pendingDelete) return;
-    if (pendingDelete.source !== "log_entry") return;
+    if (!accessToken || !pendingDelete?.canDelete) return;
     setDeletingId(pendingDelete.id);
     try {
-      await deleteCrewMemberLogEntryRequest(
+      await deleteCrewHistoryEventRequest(
         accessToken,
         crewMemberId,
         pendingDelete.id,
       );
-      showToast("Entrada eliminada.", "success");
+      showToast("Evento eliminado.", "success");
       setPendingDelete(null);
       await reload();
     } catch (err) {
       showToast(
         err instanceof ApiError
           ? err.message
-          : "No se pudo eliminar la entrada.",
+          : "No se pudo eliminar el evento.",
         "danger",
       );
     } finally {
@@ -531,22 +603,44 @@ export function CrewBitacoraPanel({
                               {item.statusLabel}
                             </StatusChip>
                           ) : null}
-                          {canManage && item.source === "log_entry" ? (
-                            <button
-                              type="button"
-                              className="ml-auto inline-flex size-7 items-center justify-center rounded-[var(--radius-md)] text-[var(--color-nachipa-secondary)] hover:bg-[var(--color-status-danger-bg,#fee2e2)] hover:text-[var(--color-status-danger-fg,#b91c1c)] disabled:opacity-50"
-                              aria-label="Eliminar entrada"
-                              disabled={deletingId === item.id}
-                              onClick={() => {
-                                requestDeleteEntry(item);
-                              }}
-                            >
-                              <Trash2
-                                className="size-3.5"
-                                strokeWidth={1.5}
-                                aria-hidden
-                              />
-                            </button>
+                          {item.canEdit || item.canDelete ? (
+                            <div className="ml-auto flex items-center gap-1">
+                              {item.canEdit ? (
+                                <button
+                                  type="button"
+                                  className="inline-flex size-7 items-center justify-center rounded-[var(--radius-md)] text-[var(--color-nachipa-secondary)] hover:bg-[var(--color-nachipa-bg-page)] hover:text-[var(--color-nachipa-title)]"
+                                  aria-label="Editar entrada"
+                                  title="Editar entrada"
+                                  onClick={() => {
+                                    openEdit(item);
+                                  }}
+                                >
+                                  <Pencil
+                                    className="size-3.5"
+                                    strokeWidth={1.5}
+                                    aria-hidden
+                                  />
+                                </button>
+                              ) : null}
+                              {item.canDelete ? (
+                                <button
+                                  type="button"
+                                  className="inline-flex size-7 items-center justify-center rounded-[var(--radius-md)] text-[var(--color-nachipa-secondary)] hover:bg-[var(--color-status-danger-bg,#fee2e2)] hover:text-[var(--color-status-danger-fg,#b91c1c)] disabled:opacity-50"
+                                  aria-label="Eliminar evento"
+                                  title="Eliminar evento"
+                                  disabled={deletingId === item.id}
+                                  onClick={() => {
+                                    requestDeleteEntry(item);
+                                  }}
+                                >
+                                  <Trash2
+                                    className="size-3.5"
+                                    strokeWidth={1.5}
+                                    aria-hidden
+                                  />
+                                </button>
+                              ) : null}
+                            </div>
                           ) : null}
                         </div>
                         {item.detail ? (
@@ -676,8 +770,8 @@ export function CrewBitacoraPanel({
 
       <Modal
         open={addOpen}
-        icon={Plus}
-        title="Agregar a bitácora"
+        icon={editing ? Pencil : Plus}
+        title={editing ? "Editar entrada" : "Agregar a bitácora"}
         subtitle="Observación, amonestación o embarque con fecha y nota."
         onClose={closeAdd}
         maxWidthClass="w-full max-w-[480px] sm:w-[480px]"
@@ -695,7 +789,7 @@ export function CrewBitacoraPanel({
               type="submit"
               form="crew-log-entry-form"
               className="!w-auto !font-medium"
-              disabled={saving || !canManage}
+              disabled={saving || (!editing && !canManage)}
             >
               {saving ? "Guardando…" : "Guardar"}
             </Button>
@@ -716,6 +810,7 @@ export function CrewBitacoraPanel({
             <select
               className="h-10 w-full rounded-[var(--radius-md)] border border-[var(--color-tremor-border)] bg-white px-3 text-[13px] text-[var(--color-nachipa-body)] outline-none focus:border-[var(--color-nachipa-primary)]"
               value={addKind}
+              disabled={Boolean(editing?.attachmentName)}
               onChange={(e) => {
                 const next = e.target.value as CrewLogEntryKind;
                 setAddKind(next);
@@ -733,6 +828,12 @@ export function CrewBitacoraPanel({
                 </option>
               ))}
             </select>
+            {editing?.attachmentName ? (
+              <span className="text-[12px] text-[var(--color-nachipa-secondary)]">
+                El tipo no se puede cambiar porque tiene un adjunto (
+                {editing.attachmentName}).
+              </span>
+            ) : null}
           </label>
           <TextField
             label="Fecha *"
@@ -758,7 +859,7 @@ export function CrewBitacoraPanel({
             </span>
           </label>
 
-          {addKind === "sanction" && canUploadDoc ? (
+          {!editing && addKind === "sanction" && canUploadDoc ? (
             <div className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-[var(--color-tremor-border)] bg-[var(--color-nachipa-bg-page,#f9fafc)] px-3.5 py-3">
               <p className="text-[13px] font-medium text-[var(--color-nachipa-title)]">
                 Documento (opcional)
@@ -823,13 +924,9 @@ export function CrewBitacoraPanel({
 
       <ConfirmModal
         open={pendingDelete !== null}
-        title="Eliminar entrada"
-        message="¿Eliminar esta entrada de la bitácora?"
-        detail={
-          pendingDelete?.detail
-            ? pendingDelete.detail.slice(0, 160)
-            : undefined
-        }
+        title="Eliminar evento"
+        message="¿Estás seguro de que querés eliminar este evento?"
+        detail={pendingDelete ? describeEventForDelete(pendingDelete) : undefined}
         confirmLabel="Eliminar"
         busyLabel="Eliminando…"
         busy={deletingId !== null}

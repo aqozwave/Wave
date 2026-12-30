@@ -1,0 +1,45 @@
+meta {
+  name: Delete crew member history event
+  type: http
+  seq: 42
+}
+
+delete {
+  url: {{baseUrl}}/api/v1/crew-members/{{crewMemberId}}/history/{{crewHistoryEventId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+docs {
+  Quita un evento de la bitácora del tripulante.
+  Variables: accessToken, crewMemberId y crewHistoryEventId (id de un ítem de "Get crew member history", uuid o doc:<uuid>).
+  Si no hay crewHistoryEventId se usa crewLogEntryId.
+  Superadmin y Administrador (en su empresa): cualquier evento.
+  Otros roles con el permiso embarcados.log:deactivate: solo entradas manuales propias.
+  200 con { id, source }; 403 sin permiso; 404 si el evento no existe o ya se eliminó.
+}
+
+script:pre-request {
+  const token = bru.getVar("accessToken") || bru.getEnvVar("accessToken");
+  const crewMemberId = bru.getEnvVar("crewMemberId");
+  const eventId = bru.getEnvVar("crewHistoryEventId") || bru.getEnvVar("crewLogEntryId");
+  if (!token) throw new Error("Sin accessToken");
+  if (!crewMemberId) throw new Error("Sin crewMemberId");
+  if (!eventId) throw new Error("Sin crewHistoryEventId");
+  bru.setVar("crewHistoryEventId", eventId);
+}
+
+assert {
+  res.status: eq 200
+  res.body.id: isDefined
+  res.body.source: isDefined
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

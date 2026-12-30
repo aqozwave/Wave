@@ -34,6 +34,7 @@ import {
 } from "../../lib/api/crewMemberAssignments";
 import {
   getCrewMemberRequest,
+  hasCrewLogPermission,
   updateCrewMemberRequest,
   type CrewMember,
 } from "../../lib/api/crewMembers";
@@ -540,6 +541,9 @@ export function FichaTripulante() {
     }
   }
 
+  /** La pestaña Bitácora depende del permiso Ver de "Bitácora del tripulante". */
+  const canViewLog = hasCrewLogPermission(user, crew?.businessId, "read");
+
   const tabs: { id: FichaTab; label: string }[] = [
     { id: "cursos", label: `Cursos (${courseTotal})` },
     {
@@ -550,7 +554,9 @@ export function FichaTripulante() {
     { id: "datos", label: "Datos personales" },
     { id: "documentos", label: "Documentos" },
     { id: "acceso", label: "Acceso" },
-    { id: "historial", label: "Bitácora" },
+    ...(canViewLog
+      ? [{ id: "historial" as const, label: "Bitácora" }]
+      : []),
   ];
 
   return (
@@ -769,7 +775,7 @@ export function FichaTripulante() {
                 crewDisplayName={fullName(crew)}
               />
             ) : null}
-            {tab === "historial" && id ? (
+            {tab === "historial" && canViewLog && id ? (
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 <CrewBitacoraPanel
                   crewMemberId={id}
