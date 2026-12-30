@@ -703,7 +703,7 @@ model BusinessModule {
 model DocumentType {
   id            String    @id @default(uuid()) @db.Uuid
   legacyMongoId String?   @unique @map("legacy_mongo_id")
-  /// Código corto estable (ej. CO, EN, VI) — 2 a 4 letras.
+  /// Código corto estable (ej. CO, EN, EXT01) — 2 a 6 alfanuméricos.
   code          String
   name          String
   /// general | finiquito | requerimiento | prevencion | maritimo | activo
