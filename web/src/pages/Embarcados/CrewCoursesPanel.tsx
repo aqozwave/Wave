@@ -42,6 +42,9 @@ type Props = {
   onTotalChange?: (total: number) => void;
 };
 
+/** Filas por página por defecto; hasta esta cantidad la tabla se muestra completa. */
+const COMPACT_PAGE_SIZE = 5;
+
 /** Nombre de curso capitalizado para UI. */
 function displayName(value: string): string {
   if (!value) return "—";
@@ -139,7 +142,7 @@ export function CrewCoursesPanel({
 
   /** Paginación cliente; 5 por página por defecto (ficha). */
   const { page, setPage, pageSize, setPageSize, pageCount, pageItems } =
-    useClientTablePagination(items, 5);
+    useClientTablePagination(items, COMPACT_PAGE_SIZE);
 
   const load = useCallback(async () => {
     if (!accessToken || !businessId) return;
@@ -342,8 +345,8 @@ export function CrewCoursesPanel({
 
   return (
     <>
-      {/* KPIs fijos + tabla que llena el alto restante (sin scroll de página). */}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-5">
+      {/* KPIs + tabla que llena el alto restante; si no alcanza, scrollea la página. */}
+      <div className="flex min-w-0 flex-1 flex-col gap-5">
       <div className="grid shrink-0 grid-cols-1 gap-4 lg:grid-cols-4">
         <div className="rounded-2xl border border-[var(--color-tremor-border)] bg-white p-5 lg:col-span-1">
           <p className="text-[13px] font-semibold text-[var(--color-nachipa-title)]">
@@ -391,7 +394,8 @@ export function CrewCoursesPanel({
         />
       </div>
 
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[var(--color-tremor-border)] bg-white">
+      {/* overflow-clip recorta las esquinas sin anular el alto mínimo de la tarjeta. */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-clip rounded-2xl border border-[var(--color-tremor-border)] bg-white">
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--color-tremor-border)] px-4 py-3">
           <p className="text-[13px] font-medium text-[var(--color-nachipa-title)]">
             Cursos
@@ -419,7 +423,16 @@ export function CrewCoursesPanel({
           </div>
         ) : (
           <>
-            <div className="min-h-0 flex-1 overflow-auto">
+            {/* Hasta 5 filas se ven completas (un solo scroll, el de la página).
+                Con más filas: h-0 + grow llena el alto libre y scrollea adentro;
+                min-h-[370px] ≈ cabecera + 5 filas, para que no se aplaste. */}
+            <div
+              className={
+                pageItems.length <= COMPACT_PAGE_SIZE
+                  ? "shrink-0 grow overflow-x-auto"
+                  : "h-0 min-h-[370px] grow overflow-auto"
+              }
+            >
               <table className="w-full min-w-[640px] border-collapse text-left">
                 <thead>
                   <tr className="bg-[var(--color-nachipa-bg-page,#f9fafc)] text-[11px] font-medium uppercase tracking-wide text-[var(--color-nachipa-secondary)]">

@@ -418,7 +418,7 @@ export function WorkNoticesPage() {
             <thead>
               <tr className="bg-[var(--color-table-head-bg,#f8f9fb)] text-[12px] font-medium text-[var(--color-nachipa-secondary)]">
                 <th className="px-3 py-2.5">Aviso</th>
-                <th className="px-3 py-2.5">Empresa</th>
+                <th className="px-3 py-2.5">Empresa contratista</th>
                 <th className="px-3 py-2.5">Trabajo</th>
                 <th className="px-3 py-2.5">Lugar</th>
                 <th className="px-3 py-2.5">Área</th>

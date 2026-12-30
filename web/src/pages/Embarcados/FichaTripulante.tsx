@@ -34,6 +34,7 @@ import {
 } from "../../lib/api/crewMemberAssignments";
 import {
   getCrewMemberRequest,
+  hasCrewLogPermission,
   updateCrewMemberRequest,
   type CrewMember,
 } from "../../lib/api/crewMembers";
@@ -540,6 +541,9 @@ export function FichaTripulante() {
     }
   }
 
+  /** La pestaña Bitácora depende del permiso Ver de "Bitácora del tripulante". */
+  const canViewLog = hasCrewLogPermission(user, crew?.businessId, "read");
+
   const tabs: { id: FichaTab; label: string }[] = [
     { id: "cursos", label: `Cursos (${courseTotal})` },
     {
@@ -550,7 +554,9 @@ export function FichaTripulante() {
     { id: "datos", label: "Datos personales" },
     { id: "documentos", label: "Documentos" },
     { id: "acceso", label: "Acceso" },
-    { id: "historial", label: "Bitácora" },
+    ...(canViewLog
+      ? [{ id: "historial" as const, label: "Bitácora" }]
+      : []),
   ];
 
   return (
@@ -565,11 +571,9 @@ export function FichaTripulante() {
       <div
         className={[
           "animate-enter flex min-h-0 min-w-0 flex-1 flex-col gap-5 px-8 py-7",
-          // Cursos/Bitácora: sin scroll de página; el panel scrollea adentro.
-          // Resto de tabs: scroll de página (contenido variable).
-          tab === "historial" || tab === "cursos"
-            ? "overflow-hidden"
-            : "overflow-y-auto",
+          // Bitácora: sin scroll de página; el timeline scrollea adentro.
+          // Resto de tabs: scroll de página. En Cursos solo aparece si falta alto.
+          tab === "historial" ? "overflow-hidden" : "overflow-y-auto",
         ].join(" ")}
       >
         {loading ? (
@@ -686,7 +690,8 @@ export function FichaTripulante() {
             </div>
 
             {tab === "cursos" && id ? (
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              // Sin min-h-0: respeta el alto mínimo de la tabla en pantallas bajas.
+              <div className="flex min-w-0 flex-1 flex-col">
                 <CrewCoursesPanel
                   crewMemberId={id}
                   businessId={crew.businessId}
@@ -770,7 +775,7 @@ export function FichaTripulante() {
                 crewDisplayName={fullName(crew)}
               />
             ) : null}
-            {tab === "historial" && id ? (
+            {tab === "historial" && canViewLog && id ? (
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 <CrewBitacoraPanel
                   crewMemberId={id}

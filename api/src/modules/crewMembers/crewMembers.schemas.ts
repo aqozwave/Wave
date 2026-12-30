@@ -248,7 +248,7 @@ export const listCrewMemberHistoryRequestSchema = z.object({
   query: listCrewMemberHistoryQuerySchema,
 });
 
-/** Origen del ítem en la timeline (para UI: solo log_entry se puede borrar). */
+/** Origen del ítem en la timeline (auditoría, documento o entrada manual). */
 export const crewHistorySourceSchema = z.enum([
   "audit",
   "document",
@@ -278,6 +278,10 @@ export const crewHistoryItemSchema = z
     attachmentName: z.string().nullable(),
     /** De dónde salió el evento. */
     source: crewHistorySourceSchema,
+    /** true si el usuario actual puede eliminar este evento. */
+    canDelete: z.boolean(),
+    /** true si el usuario actual puede editar esta entrada manual. */
+    canEdit: z.boolean(),
   })
   .openapi("CrewHistoryItem");
 
@@ -302,6 +306,40 @@ export const listCrewMemberHistoryResponseSchema = z
     limit: z.number().int().positive(),
   })
   .openapi("ListCrewMemberHistoryResponse");
+
+/** Prefijo del id de un evento de documento en la bitácora. */
+export const CREW_HISTORY_DOC_PREFIX = "doc:";
+
+/** Params DELETE /crew-members/:id/history/:eventId (uuid o "doc:<uuid>"). */
+export const deleteCrewHistoryEventParamsSchema = z.object({
+  id: z.uuid(),
+  eventId: z
+    .string()
+    .refine(
+      (value) =>
+        z
+          .uuid()
+          .safeParse(
+            value.startsWith(CREW_HISTORY_DOC_PREFIX)
+              ? value.slice(CREW_HISTORY_DOC_PREFIX.length)
+              : value,
+          ).success,
+      "Id de evento inválido",
+    ),
+});
+
+/** Request DELETE /crew-members/:id/history/:eventId. */
+export const deleteCrewHistoryEventRequestSchema = z.object({
+  params: deleteCrewHistoryEventParamsSchema,
+});
+
+/** Evento eliminado de la bitácora. */
+export const deleteCrewHistoryEventResponseSchema = z
+  .object({
+    id: z.string(),
+    source: crewHistorySourceSchema,
+  })
+  .openapi("DeletedCrewHistoryEvent");
 
 /** kind de entrada manual de bitácora (alta por UI). */
 export const crewLogEntryKindSchema = z.enum([
@@ -377,6 +415,36 @@ export const crewMemberLogEntryResponseSchema = z
 export const createCrewMemberLogEntryResponseSchema =
   crewMemberLogEntryResponseSchema;
 
+/** Body PATCH /crew-members/:id/log-entries/:entryId. El adjunto no se edita. */
+export const updateCrewMemberLogEntryBodySchema = z
+  .object({
+    kind: crewLogEntryKindSchema.optional(),
+    note: z
+      .string()
+      .trim()
+      .min(1, "La nota es requerida")
+      .max(2000)
+      .optional(),
+    occurredAt: z.string().datetime().optional(),
+  })
+  .refine(
+    (val) =>
+      val.kind !== undefined ||
+      val.note !== undefined ||
+      val.occurredAt !== undefined,
+    "Indicá al menos un campo para editar",
+  );
+
+/** Request PATCH /crew-members/:id/log-entries/:entryId. */
+export const updateCrewMemberLogEntryRequestSchema = z.object({
+  params: z.object({ id: z.uuid(), entryId: z.uuid() }),
+  body: updateCrewMemberLogEntryBodySchema,
+});
+
+/** Respuesta con la entrada ya editada. */
+export const updateCrewMemberLogEntryResponseSchema =
+  crewMemberLogEntryResponseSchema;
+
 export const deleteCrewMemberLogEntryParamsSchema = z.object({
   id: z.uuid(),
   entryId: z.uuid(),
@@ -393,8 +461,14 @@ export type ListCrewMemberHistoryQuery = z.infer<
   typeof listCrewMemberHistoryQuerySchema
 >;
 export type CrewHistoryItem = z.infer<typeof crewHistoryItemSchema>;
+export type DeletedCrewHistoryEvent = z.infer<
+  typeof deleteCrewHistoryEventResponseSchema
+>;
 export type CreateCrewMemberLogEntryBody = z.infer<
   typeof createCrewMemberLogEntryBodySchema
+>;
+export type UpdateCrewMemberLogEntryBody = z.infer<
+  typeof updateCrewMemberLogEntryBodySchema
 >;
 export type CrewMemberLogEntryResponse = z.infer<
   typeof crewMemberLogEntryResponseSchema

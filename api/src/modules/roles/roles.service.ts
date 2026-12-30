@@ -206,8 +206,26 @@ export async function getPermissionCatalog(query: PermissionCatalogQuery = {}) {
 }
 
 /**
- * Al guardar permisos con contexto de empresa: conserva en BD los de módulos
- * apagados (no vienen en el form) y rechaza si el body intenta setearlos.
+ * Empresa cuyo interruptor de módulos aplica al guardar.
+ * Superadmin sin businessId en el body = rol global (catálogo Todas).
+ * Custom: la empresa dueña. Tenant: siempre su empresa.
+ */
+function resolveModuleContextBusinessId(
+  actor: RoleActor,
+  role: { isSystem: boolean; businessId: string | null },
+  payloadBusinessId: string | undefined,
+  nextBusinessId: string | null,
+): string | null {
+  if (payloadBusinessId) return payloadBusinessId;
+  if (!role.isSystem) return nextBusinessId;
+  if (actor.internalRol !== "superadmin") return actor.businessId ?? null;
+  return null;
+}
+
+/**
+ * Al guardar con contexto de empresa: ignora del body los permisos de
+ * módulos apagados y conserva en BD los que el rol ya tenía.
+ * Así se pueden editar tripulación/docs aunque Prevención esté off.
  */
 export async function mergePermissionsForBusinessModules(
   businessId: string | null | undefined,
@@ -218,21 +236,16 @@ export async function mergePermissionsForBusinessModules(
 
   const enabledKeys = await getEnabledModuleKeySet(businessId);
 
-  for (const row of incoming) {
-    if (!isResourceVisibleForModules(row.resource, enabledKeys)) {
-      throw new AppError(
-        400,
-        "module_disabled",
-        `El recurso ${row.resource} no está disponible: su módulo está apagado en la empresa`,
-      );
-    }
-  }
+  /** El form filtrado no manda filas ocultas; si llegan, no pisan la BD. */
+  const visibleIncoming = incoming.filter((row) =>
+    isResourceVisibleForModules(row.resource, enabledKeys),
+  );
 
   const preserved = (existing ?? []).filter(
     (row) => !isResourceVisibleForModules(row.resource, enabledKeys),
   );
 
-  return [...incoming, ...preserved];
+  return [...visibleIncoming, ...preserved];
 }
 
 /**
@@ -437,8 +450,12 @@ export async function updateRole(
     }
   }
 
-  const moduleContextBusinessId =
-    nextBusinessId ?? payload.businessId ?? actor.businessId ?? null;
+  const moduleContextBusinessId = resolveModuleContextBusinessId(
+    actor,
+    existing,
+    payload.businessId,
+    nextBusinessId,
+  );
 
   const data: Prisma.RoleUpdateInput = {};
   if (payload.name !== undefined) data.name = payload.name.trim();

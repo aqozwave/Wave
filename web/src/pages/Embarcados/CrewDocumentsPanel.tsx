@@ -11,6 +11,7 @@ import { Download, Eye, FileText, Plus, Trash2, Upload } from "lucide-react";
 import { Button } from "../../components/Button/Button";
 import { ConfirmModal } from "../../components/ConfirmModal/ConfirmModal";
 import { Modal } from "../../components/Modal/Modal";
+import { TextField } from "../../components/TextField/TextField";
 import { TableHeaderCell } from "../../components/TableHeaderCell/TableHeaderCell";
 import {
   TablePagination,
@@ -72,6 +73,11 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** YYYY-MM-DD del input date → ISO que espera el API. */
+function dateInputToIso(date: string): string {
+  return `${date}T00:00:00.000Z`;
+}
+
 /** Fecha corta local. */
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString("es-CL", {
@@ -112,6 +118,8 @@ export function CrewDocumentsPanel({ crewMemberId, businessId }: Props) {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [documentTypeId, setDocumentTypeId] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  /** Fecha de vencimiento del modal; solo se pide si el tipo la exige. */
+  const [expiresAt, setExpiresAt] = useState("");
   const [uploading, setUploading] = useState(false);
   /** Documento pendiente de confirmar borrado (modal del sistema). */
   const [pendingDelete, setPendingDelete] =
@@ -167,10 +175,16 @@ export function CrewDocumentsPanel({ crewMemberId, businessId }: Props) {
   const { page, setPage, pageSize, setPageSize, pageCount, pageItems } =
     useClientTablePagination(items);
 
+  /** Tipo elegido en el modal; sirve para saber si pide vencimiento. */
+  const selectedType = docTypes.find((t) => t.id === documentTypeId) ?? null;
+  /** true si el tipo maestro exige fecha de vencimiento. */
+  const typeRequiresExpiry = Boolean(selectedType?.requiresExpiry);
+
   /** Abre el modal de alta. */
   function openUpload() {
     setDocumentTypeId("");
     setFile(null);
+    setExpiresAt("");
     if (fileInputRef.current) fileInputRef.current.value = "";
     setUploadOpen(true);
   }
@@ -181,6 +195,7 @@ export function CrewDocumentsPanel({ crewMemberId, businessId }: Props) {
     setUploadOpen(false);
     setDocumentTypeId("");
     setFile(null);
+    setExpiresAt("");
   }
 
   /** Sube el archivo elegido con el tipo maestro. */
@@ -199,6 +214,11 @@ export function CrewDocumentsPanel({ crewMemberId, businessId }: Props) {
       showToast("El archivo supera el máximo de 10 MB.", "danger");
       return;
     }
+    // El API rechaza el alta si el tipo pide vencimiento y no llega la fecha.
+    if (typeRequiresExpiry && !expiresAt) {
+      showToast("Indicá la fecha de vencimiento.", "danger");
+      return;
+    }
 
     setUploading(true);
     try {
@@ -209,11 +229,13 @@ export function CrewDocumentsPanel({ crewMemberId, businessId }: Props) {
         mimeType: resolveUploadMime(file),
         contentBase64,
         sourceModule: "crew",
+        expiresAt: typeRequiresExpiry ? dateInputToIso(expiresAt) : null,
       });
       showToast("Documento cargado.", "success");
       setUploadOpen(false);
       setDocumentTypeId("");
       setFile(null);
+      setExpiresAt("");
       await load();
     } catch (err) {
       showToast(
@@ -520,7 +542,13 @@ export function CrewDocumentsPanel({ crewMemberId, businessId }: Props) {
             <select
               className={selectClass}
               value={documentTypeId}
-              onChange={(e) => setDocumentTypeId(e.target.value)}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setDocumentTypeId(nextId);
+                // Si el tipo nuevo no pide vencimiento, no dejamos una fecha vieja.
+                const nextType = docTypes.find((t) => t.id === nextId);
+                if (!nextType?.requiresExpiry) setExpiresAt("");
+              }}
               required
               disabled={uploading}
             >
@@ -568,6 +596,17 @@ export function CrewDocumentsPanel({ crewMemberId, businessId }: Props) {
               }}
             />
           </div>
+
+          {typeRequiresExpiry ? (
+            <TextField
+              label="Vence el *"
+              type="date"
+              value={expiresAt}
+              onChange={(e) => setExpiresAt(e.target.value)}
+              required
+              disabled={uploading}
+            />
+          ) : null}
         </form>
       </Modal>
 

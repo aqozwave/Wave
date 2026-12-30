@@ -5,11 +5,13 @@ import {
   createCrewMemberLogEntryResponseSchema,
   createCrewMemberResponseSchema,
   crewAccessResponseSchema,
+  deleteCrewHistoryEventResponseSchema,
   deleteCrewMemberLogEntryResponseSchema,
   deleteCrewMemberResponseSchema,
   getCrewMemberResponseSchema,
   listCrewMemberHistoryResponseSchema,
   listCrewMembersResponseSchema,
+  updateCrewMemberLogEntryResponseSchema,
   updateCrewMemberResponseSchema,
   type ChangeCrewMemberAccessRoleBody,
   type CreateCrewMemberBody,
@@ -18,11 +20,13 @@ import {
   type ListCrewMemberHistoryQuery,
   type ListCrewMembersQuery,
   type UpdateCrewMemberBody,
+  type UpdateCrewMemberLogEntryBody,
 } from "./crewMembers.schemas.js";
 import {
   changeCrewMemberAccessRole,
   createCrewMember,
   createCrewMemberLogEntry,
+  deleteCrewHistoryEvent,
   deleteCrewMemberById,
   deleteCrewMemberLogEntry,
   getCrewMemberAccess,
@@ -32,6 +36,7 @@ import {
   listCrewMembers,
   revokeCrewMemberAccess,
   updateCrewMember,
+  updateCrewMemberLogEntry,
 } from "./crewMembers.service.js";
 
 /** Etiqueta legible del tripulante para auditoría. */
@@ -113,14 +118,74 @@ export async function updateCrewMemberHandler(
   const { id } = req.params as { id: string };
   const body = req.body as UpdateCrewMemberBody;
   const result = await updateCrewMember(req.user, id, body);
-  // Solo audita si hubo cambio real (evita falso “embarque” por reenviar locationId).
-  if (result.changedFields.length > 0) {
+  // Cada cambio de nave, título o cargo va en su propio evento, con valor anterior y nuevo.
+  if (result.locationChange) {
     auditWrite(req, {
       action: "UPDATE",
       resource: "crewMember",
       resourceId: result.crew.id,
       targetLabel: crewLabel(result.crew),
-      metadata: { fields: result.changedFields },
+      metadata: {
+        kind: "crew_location_change",
+        fields: ["locationId"],
+        fromLocationId: result.locationChange.fromLocationId,
+        fromLocationName: result.locationChange.fromLocationName,
+        toLocationId: result.locationChange.toLocationId,
+        toLocationName: result.locationChange.toLocationName,
+      },
+    });
+  }
+
+  // Título marítimo separado: no se mezcla con nave ni cargo.
+  if (result.certificateChange) {
+    auditWrite(req, {
+      action: "UPDATE",
+      resource: "crewMember",
+      resourceId: result.crew.id,
+      targetLabel: crewLabel(result.crew),
+      metadata: {
+        kind: "crew_certificate_change",
+        fields: ["competencyCertificateId"],
+        fromCertificateId: result.certificateChange.fromCertificateId,
+        fromCertificateName: result.certificateChange.fromCertificateName,
+        toCertificateId: result.certificateChange.toCertificateId,
+        toCertificateName: result.certificateChange.toCertificateName,
+      },
+    });
+  }
+
+  // Cargo separado: la bitácora no debe mostrar solo "rankId".
+  if (result.rankChange) {
+    auditWrite(req, {
+      action: "UPDATE",
+      resource: "crewMember",
+      resourceId: result.crew.id,
+      targetLabel: crewLabel(result.crew),
+      metadata: {
+        kind: "crew_rank_change",
+        fields: ["rankId"],
+        fromRankId: result.rankChange.fromRankId,
+        fromRankName: result.rankChange.fromRankName,
+        toRankId: result.rankChange.toRankId,
+        toRankName: result.rankChange.toRankName,
+      },
+    });
+  }
+
+  // El resto de la ficha sigue en un evento aparte, sin repetir nave, título ni cargo.
+  const otherFields = result.changedFields.filter(
+    (field) =>
+      field !== "locationId" &&
+      field !== "competencyCertificateId" &&
+      field !== "rankId",
+  );
+  if (otherFields.length > 0) {
+    auditWrite(req, {
+      action: "UPDATE",
+      resource: "crewMember",
+      resourceId: result.crew.id,
+      targetLabel: crewLabel(result.crew),
+      metadata: { fields: otherFields },
     });
   }
   res.status(200).json(updateCrewMemberResponseSchema.parse(result.crew));
@@ -151,6 +216,73 @@ export async function createCrewMemberLogEntryHandler(
   res
     .status(201)
     .json(createCrewMemberLogEntryResponseSchema.parse(created));
+}
+
+/** PATCH /crew-members/:id/log-entries/:entryId — corrige una entrada manual. */
+export async function updateCrewMemberLogEntryHandler(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  if (!req.user) {
+    throw new AppError(401, "unauthorized", "Token requerido");
+  }
+  const { id, entryId } = req.params as { id: string; entryId: string };
+  const body = req.body as UpdateCrewMemberLogEntryBody;
+  const { entry, previous } = await updateCrewMemberLogEntry(
+    req.user,
+    id,
+    entryId,
+    body,
+  );
+  // Se guarda el contenido anterior para poder saber qué se corrigió.
+  auditWrite(req, {
+    action: "UPDATE",
+    resource: "crewMember",
+    resourceId: id,
+    targetLabel: entry.note.slice(0, 120),
+    metadata: {
+      kind: "crew_member_log_entry",
+      entryId: entry.id,
+      entryKind: entry.kind,
+      previous: {
+        kind: previous.kind,
+        note: previous.note,
+        occurredAt: previous.occurredAt,
+      },
+    },
+  });
+  res.status(200).json(updateCrewMemberLogEntryResponseSchema.parse(entry));
+}
+
+/** DELETE /crew-members/:id/history/:eventId — quita un evento de la bitácora. */
+export async function deleteCrewHistoryEventHandler(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  if (!req.user) {
+    throw new AppError(401, "unauthorized", "Token requerido");
+  }
+  const { id, eventId } = req.params as { id: string; eventId: string };
+  const { deleted, logEntry } = await deleteCrewHistoryEvent(
+    req.user,
+    id,
+    eventId,
+  );
+  // Los eventos automáticos ya quedan auditados en el service con su marca.
+  if (logEntry) {
+    auditWrite(req, {
+      action: "DELETE",
+      resource: "crewMember",
+      resourceId: id,
+      targetLabel: logEntry.note.slice(0, 120),
+      metadata: {
+        kind: "crew_member_log_entry",
+        entryId: logEntry.id,
+        entryKind: logEntry.kind,
+      },
+    });
+  }
+  res.status(200).json(deleteCrewHistoryEventResponseSchema.parse(deleted));
 }
 
 /** DELETE /crew-members/:id/log-entries/:entryId — soft delete. */
